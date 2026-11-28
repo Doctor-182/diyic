@@ -144,6 +144,8 @@ class App:
             util.log("没有 DASHSCOPE_TOKENPLAN_KEY（.env.local），云端功能会全挂", "err", "boot")
         threading.Thread(target=self.asr.warm, name="warm", daemon=True).start()
         self._warm_gguf()                   # 选了 GGUF 档就后台先载入，别等第一句话
+        if self.synth.engine() == "local":
+            self._warm_tts()                # 本地合成：载入一次就常驻（否则每句白付 4.6 s）
         self.chain_a.start()
         self.chain_b.start()
         if self.cfg.get("chatbox_on", True):
@@ -1225,7 +1227,9 @@ class App:
             # 人设卡（预设 + 自定义口吻）。前端只读这里，不写死三张卡的名字。
             "persona": personamod.describe(),
             # 合成引擎（cloud/local）与本地档的自检（模型齐不齐、显存够不够、上次多快）
-            "tts": {"engine": self.synth.engine(), "local": ttslocalmod.status(c)},
+            "tts": {"engine": self.synth.engine(),
+                    "local": dict(ttslocalmod.status(c),
+                                  server=ttslocalmod.server_status(c))},
             "metrics": met,
             # 分人：几个簇、每簇几段、耗时（界面上的「分人」行读这个）
             "spk": spkst,
@@ -1448,6 +1452,27 @@ class App:
                     pass
             util.log(f"翻译已停：撤掉 {n} 条未播译文（识别继续，只出原文）", "info", "cfg")
 
+    def _apply_tts_engine(self):
+        """合成引擎切到本地就拉起常驻 llama-server；切回云端就把那 2.6 GB 还回去。"""
+        if self.synth.engine() == "local" and bool(self.cfg.get("tts_local_server", True)):
+            threading.Thread(target=self._warm_tts, name="tts-warm", daemon=True).start()
+        else:
+            try:
+                ttslocalmod.server_stop()
+            except Exception:                             # noqa: BLE001
+                pass
+
+    def _warm_tts(self):
+        """后台把常驻服务拉起来并预热：载入 3.3–4.7 s 只付一次，之后每句 1.2–3.4 s。"""
+        try:
+            st = ttslocalmod.server_start(self.cfg, log=util.log)
+            util.log("本地 TTS 常驻服务：端口 %s，载入 %.1f s，预热 %s" % (
+                st.get("port"), float(st.get("load_ms") or 0) / 1000.0,
+                "完成" if st.get("warm") else "未完成"), "info", "tts")
+        except Exception as e:                            # noqa: BLE001
+            util.log("本地 TTS 常驻服务没起来（%s）：本地档会退回一次性进程" % str(e)[:200],
+                     "warn", "tts")
+
     def _warm_gguf(self):
         r"""启动就预热 GGUF 档。
 
@@ -1506,6 +1531,8 @@ class App:
             # 换本地 SenseVoice 权重（衍生微调版）：热卸载 → 下次用到按新目录载入。
             msg = self.asr.reload_local()
             util.log(msg, "info", "cfg")
+        if keys & {"tts_engine", "tts_local_server", "tts_local_port"}:
+            self._apply_tts_engine()
         if keys & {"card", "persona_custom"}:
             if "persona_custom" in keys:
                 pc = personamod.set_custom(str(self.cfg.get("persona_custom") or ""))
@@ -1998,6 +2025,14 @@ class App:
             util.log("本地 TTS 参考样本已装入 %s（%.2f s）" % (r["ref"], r["secs"]), "info", "tts")
             return {"ok": True, "ref": r["ref"], "secs": r["secs"], "text": r["text"],
                     "local": ttslocalmod.status(self.cfg)}
+        if act in ("server_start", "server_stop"):
+            try:
+                r = (ttslocalmod.server_start(self.cfg) if act == "server_start"
+                     else ttslocalmod.server_stop())
+            except Exception as e:                        # noqa: BLE001
+                return {"ok": False, "err": str(e)[:300], "local": ttslocalmod.status(self.cfg),
+                        "server": ttslocalmod.server_status(self.cfg)}
+            return {"ok": True, "server": r, "local": ttslocalmod.status(self.cfg)}
         if act == "preview":
             text = str(body.get("text") or "こんにちは、こっちの声はどう？").strip()
             lang = str(body.get("lang") or self.cfg.get("dst_lang", "ja"))
@@ -2014,7 +2049,10 @@ class App:
             return {"ok": True, "ms": info["ms"], "audio_s": info["audio_s"],
                     "synth_s": info.get("synth_s"), "gen_s": info.get("gen_s"),
                     "vocoder_s": info.get("vocoder_s"), "text": text, "lang": lang,
-                    "engine": "local", "local": ttslocalmod.status(self.cfg)}
+                    "engine": info.get("engine") or "local",
+                    "ttfa_s": info.get("ttfa_s"),
+                    "local": ttslocalmod.status(self.cfg),
+                    "server": ttslocalmod.server_status(self.cfg)}
         return {"ok": True, "local": ttslocalmod.status(self.cfg)}
 
     def api_tts_test(self, body):

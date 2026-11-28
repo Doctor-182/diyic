@@ -12,6 +12,7 @@ r"""离线验证本地 TTS 档（vrdub/tts_local.py + vrdub/tts.py 的分流）�
   7. synth：没配齐就拒，一个进程都不起
   8. Synth.stream：本地档一次吐整段；本地失败自动退回云端
   9. set_ref：<3 s 的样本拒收；正常样本复制进 config/voice/ref.wav
+ 10. 常驻服务：合成走服务、边到边吐块、服务挂了退回一次性进程（不哑）
 
 用法：python -m tests.test_tts_local
 """
@@ -71,9 +72,11 @@ def patch(exe=None, model=None, mmproj=None, ref=None, reftext="", free=6000, mi
     TOUCHED.append(("_ggufs", tl._ggufs))
     TOUCHED.append(("ref_pair", tl.ref_pair))
     TOUCHED.append(("vram.probe", tl.vram.probe))
+    TOUCHED.append(("server_up", tl.server_up))       # 默认「服务没起」，别受本机真服务影响
     tl.exe_path = _exe
     tl._ggufs = _gg
     tl.ref_pair = _ref
+    tl.server_up = lambda cfg=None, timeout=1.5: False
     tl.vram.probe = lambda: ({"ok": False, "err": "no nvidia-smi"} if miss_vram
                              else {"ok": True, "total_mb": 8151, "used_mb": 8151 - free, "free_mb": free})
 
@@ -100,7 +103,7 @@ say("这是参考样本说的话")
 # ---------------------------------------------------------------- 1
 patch(EXE, MODEL, MMPROJ, REF, "这是参考样本说的话")
 cfg = FakeCfg({"tts_engine": "local", "tts_local_ctx": 1024, "tts_local_ub": 128,
-               "tts_local_ngl": 99})
+               "tts_local_ngl": 99, "tts_local_server": False})   # 常驻服务另在 §10 单独测
 cmd = tl.build_cmd(cfg, "こんにちは", "ja", os.path.join(TMP, "o.wav"))
 ok("build_cmd 带精简参数", "-c" in cmd and cmd[cmd.index("-c") + 1] == "1024"
    and cmd[cmd.index("-ub") + 1] == "128" and cmd[cmd.index("-fa") + 1] == "on")
@@ -209,7 +212,7 @@ class FakeNet:
 
 patch(EXE, MODEL, MMPROJ, REF, "这是参考样本说的话", free=6000)
 tl.subprocess.run = FakeRun()
-syn = ttsmod.Synth(FakeCfg({"tts_engine": "local"}), FakeNet())
+syn = ttsmod.Synth(FakeCfg({"tts_engine": "local", "tts_local_server": False}), FakeNet())
 ok("Synth.engine 认出本地档", syn.engine() == "local")
 chunks = list(syn.stream("こんにちは", "t3", "ja"))
 ok("本地档一次吐整段", len(chunks) == 1 and len(chunks[0]) == 12000 * 2, len(chunks))
@@ -223,7 +226,7 @@ def boom(*a, **kw):
 
 tl.synth = boom
 net = FakeNet()
-syn2 = ttsmod.Synth(FakeCfg({"tts_engine": "local"}), net)
+syn2 = ttsmod.Synth(FakeCfg({"tts_engine": "local", "tts_local_server": False}), net)
 chunks = list(syn2.stream("こんにちは", "t3", "ja"))
 ok("本地失败自动退回云端", net.calls == 1 and chunks and chunks[0] == b"\x01\x00" * 100)
 tl.synth = real_synth
@@ -249,6 +252,72 @@ try:
         ok("过短的样本要拒", "3 s" in str(e), str(e)[:40])
 finally:
     tl._paths.CONFIG_DIR = real_cd
+
+
+# ---------------------------------------------------------------- 10 常驻服务（llama-server）
+# 真机口径：启动载入 3.3–4.7 s 只付一次，之后 /tts 每句 1.15/2.86/3.43 s（见 docs 与 CHANGELOG）。
+patch(EXE, MODEL, MMPROJ, REF, "这是参考样本说的话", free=6000)
+srv_cfg = FakeCfg({"tts_engine": "local", "tts_local_server": True})
+SEEN = []
+
+
+def fake_speak(cfg, text, lang="ja", on_chunk=None, timeout=None, warm=False):
+    SEEN.append({"text": text, "lang": lang, "warm": warm})
+    pcm = b"\x02\x00" * 24000
+    if on_chunk is not None and not warm:
+        on_chunk(pcm[:24000])
+        on_chunk(pcm[24000:])
+    return pcm, {"ms": 1150.0, "audio_s": 1.0, "sr": 24000, "engine": "local-server",
+                 "ttfa_s": 1.14, "chunks": 2, "ref": "ref.wav"}
+
+
+RAN.clear()
+real_speak, real_stream = tl.server_speak, tl.speak_stream
+tl.server_speak = fake_speak
+tl.speak_stream = lambda cfg, text, lang="ja", timeout=None: iter([b"\x02\x00" * 12000,
+                                                                  b"\x02\x00" * 12000])
+
+pcm, info = tl.synth(srv_cfg, "こんにちは", "ja")
+ok("常驻合成走服务并标 engine", info.get("engine") == "local-server" and len(pcm) == 48000,
+   (info.get("engine"), len(pcm)))
+ok("常驻合成不建一次性进程", not RAN)
+chunks = list(ttsmod.Synth(srv_cfg, FakeNet()).stream("こんにちは", "t3", "ja"))
+ok("常驻档边到边吐块", len(chunks) == 2 and len(chunks[0]) == 24000, len(chunks))
+
+
+def boom_speak(*a, **kw):
+    raise RuntimeError("服务没起来")
+
+
+tl.server_speak = boom_speak
+tl.speak_stream = real_stream
+RAN.clear()
+tl.subprocess.run = FakeRun()          # 退回一次性进程时别再真起 exe
+pcm, info = tl.synth(srv_cfg, "こんにちは", "ja")
+ok("服务挂了退回一次性进程", info.get("engine") == "local" and len(RAN) == 1, info.get("engine"))
+
+net2 = FakeNet()
+chunks = list(ttsmod.Synth(srv_cfg, net2).stream("こんにちは", "t3", "ja"))
+# 服务挂了先退回一次性进程（本地），本地也挂才走云端——这里本地能出，所以 net 不该被调。
+ok("服务挂了 Synth.stream 也不哑", bool(chunks) and net2.calls == 0, (net2.calls, len(chunks)))
+tl.server_speak = real_speak
+tl.subprocess.run = real_run
+
+# 状态行要能说出「没起」——前端靠这个提示每句会多 4.6 s
+tl.server_up = lambda cfg=None, timeout=1.5: False
+sst = tl.server_status(FakeCfg({}))
+ok("server_status 没起时 up=False", sst["up"] is False and sst["port"] == tl.SRV_PORT, sst)
+tl.server_up = lambda cfg=None, timeout=1.5: True
+sst = tl.server_status(FakeCfg({"tts_local_port": 9933}))
+ok("孤儿服务按端口认领", sst["up"] is True and sst["adopted"] is True, sst)
+NETSTAT = """
+  TCP    127.0.0.1:8899         0.0.0.0:0              LISTENING       4321
+  TCP    127.0.0.1:9933         0.0.0.0:0              LISTENING       23548
+  TCP    127.0.0.1:9933         127.0.0.1:52100        ESTABLISHED     23548
+"""
+ok("按端口找 pid", tl._pid_on_port(9933, NETSTAT) == 23548, tl._pid_on_port(9933, NETSTAT))
+ok("不存在的端口返回 0", tl._pid_on_port(9934, NETSTAT) == 0)
+ok("只认 LISTENING", tl._pid_on_port(52100, NETSTAT) == 0)
 
 unpatch()
 print("RESULT:", "ALL PASS" if all(RES) else "FAILED %d/%d" % (RES.count(False), len(RES)))

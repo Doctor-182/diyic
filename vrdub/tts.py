@@ -60,6 +60,19 @@ class Synth:
         首包 = 总耗时 ≈ 5 s 载入 + 合成。
         """
         if self.engine() == "local":
+            if bool(self.cfg.get("tts_local_server", True)):
+                got = False
+                try:
+                    for ch in tts_local.speak_stream(self.cfg, text, lang,
+                                                     timeout=max(float(timeout or 0), 120.0)):
+                        got = True
+                        yield ch
+                    if got:
+                        return
+                except Exception as e:                    # noqa: BLE001
+                    self.log("本地常驻服务合成失败（%s），这一句改走云端" % str(e)[:160], "warn", "tts")
+                    if got:
+                        return
             pcm = self._local_try(text, lang, timeout)
             if pcm:
                 yield pcm

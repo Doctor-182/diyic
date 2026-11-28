@@ -72,6 +72,8 @@ DEFAULTS = {
     "tts_local_ub": 128,        # 精简档：compute buffer 617->154 MiB
     "tts_local_ngl": 99,
     "tts_local_timeout": 90.0,
+    "tts_local_server": True,    # 常驻 llama-server：模型只载入一次，之后每句 1.2–3.4 s
+    "tts_local_port": 9933,      # 常驻服务端口（只绑 127.0.0.1）
     "out_on": True,
     "in_on": True,
     # 两个正交总闸：链开关关的是「这条链干不干活」，总闸关的是「整机允许它干什么」。
@@ -503,6 +505,8 @@ def clamp_cfg(d: dict) -> dict:
     d["tts_local_ub"] = max(32, min(512, int(d.get("tts_local_ub", 128) or 128)))
     d["tts_local_ngl"] = max(0, min(999, int(d.get("tts_local_ngl", 99) or 99)))
     d["tts_local_timeout"] = max(15.0, min(600.0, float(d.get("tts_local_timeout", 90.0) or 90.0)))
+    d["tts_local_server"] = bool(d.get("tts_local_server", True))
+    d["tts_local_port"] = max(1024, min(65535, int(d.get("tts_local_port", 9933) or 9933)))
     _dkst = str(d.get("danmaku_style", "card") or "card").strip().lower()
     d["danmaku_style"] = _dkst if _dkst in ("card", "plain", "bar", "neon") else "card"
     d["danmaku_speed"] = max(2.5, min(20.0, float(d.get("danmaku_speed", 7.0) or 7.0)))

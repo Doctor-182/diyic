@@ -1234,9 +1234,22 @@
     if (L.ok && L.fits) {
       bits.push("就绪 · 参考 " + (L.ref ? String(L.ref).split(/[\\/]/).pop() : "–") +
         (L.ref_secs ? " " + Number(L.ref_secs).toFixed(1) + " s" : "") +
-        " · 要 " + fmtInt(L.need_mb) + " MiB / 空 " + (L.free_mb >= 0 ? fmtInt(L.free_mb) : "?") + " MiB");
+        " · 要 " + fmtInt(L.need_mb) + " MiB / 空 " +
+        (L.free_room_mb >= 0 ? fmtInt(L.free_room_mb) : "?") + " MiB");
       if (L.last && L.last.ms) {
         bits.push("上次 " + fmtInt(L.last.ms) + " ms（音频 " + Number(L.last.audio_s || 0).toFixed(2) + " s）");
+      }
+    }
+    /* 常驻服务：模型只载入一次，之后每句 1.2–3.4 s；没起来就会退回一次性进程（每句多 4.6 s）。 */
+    var S = L.server || {};
+    if (L.ok && L.fits) {
+      if (S.up) {
+        bits.push("常驻服务在跑 · 端口 " + (S.port || "?") +
+          (S.load_ms ? " · 载入 " + (Number(S.load_ms) / 1000).toFixed(1) + " s" : "") +
+          (S.reqs ? " · 已合成 " + fmtInt(S.reqs) + " 句" : ""));
+      } else {
+        bits.push("常驻服务没起" + (S.err ? "（" + String(S.err).slice(0, 60) + "）" : "") +
+          "：会用一次性进程，每句多约 4.6 s 载入");
       }
     }
     setTx(els.ttsLocalOut, bits.join(" · "));

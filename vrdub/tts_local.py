@@ -4,13 +4,18 @@ r"""本地 TTS：Qwen3-TTS 1.7B（llama.cpp 的 llama-tts.exe，CUDA，精简参
 为什么是它：跨语种音色克隆（中文样本说日语）实测回听 CER 0%、声纹余弦最高 0.86，
 1.7B-Q4_K_M + Q8 mmproj 权重只 1.24 GB。
 
-★ 两条硬事实（别踩）：
+★ 三条硬事实（别踩）：
   1. 默认参数慢到不能用（0.03× 实时）：vocoder 一项 8.8 s。必须带 -c 1024 -ub 128 -fa on，
      同一句 vocoder 0.35 s、整体 1.1–1.3× 实时。
-  2. llama-server 不支持 --tts-speaker-file（server 只有 --tts-voice），所以「克隆音色」
-     只能走 CLI：每句一个新进程，载入约 5 s。A 链实时仍用云端，本地档适合打一句/预合成。
+  2. 「克隆音色」不走 CLI 也能跑：llama-server 的启动参数确实没有 --tts-speaker-file，
+     但 POST /tts 支持按请求传 speaker_ref_b64 + speaker_ref_text（build 12835 实测）。
+     所以默认路线是常驻服务：模型只载入一次，之后每句 1.15–3.43 s（TTFA≈整句，
+     Qwen3-TTS 的 vocoder 在句末才跑，没有真流式收益）。
+  3. CLI（llama-tts.exe）留作兜底：每句一个新进程，光载入约 4.6 s，冷读盘 28–34 s。
 
 显存地板（nvidia-smi 实测净增）：精简参数 2587 MiB；把 vocoder 挪 CPU 1588 MiB（慢 3 倍）。
+常驻服务自己占着这 2.6 GB，所以 status() 的「剩余显存」要把自己的那份加回去，否则服务一开
+就把自己判成「装不下」——踩过一次。
 """
 from __future__ import annotations
 
@@ -133,19 +138,23 @@ def status(cfg=None):
     v = vram.probe()
     free = int(v.get("free_mb")) if v.get("ok") else -1
     keep = int(getattr(vram, "RESERVE_MB", 256))
-    fits = (free < 0) or (free >= NEED_MB + keep)
+    # 常驻服务自己已经占着这 2.6 GB：账要算回来，否则服务一开就「显存不够」把自己锁死。
+    mine = NEED_MB if server_status(c)["up"] else 0
+    room = (free + mine) if free >= 0 else free
+    fits = (room < 0) or (room >= NEED_MB + keep)
     out = {"engine": str(c.get("tts_engine") or "cloud"),
            "ok": not miss, "miss": miss,
            "exe": exe, "model": model, "mmproj": mmproj,
            "ref": ref, "ref_secs": _secs(ref) if (ref and os.path.isfile(ref)) else 0.0,
            "reftext": reftext[:60],
-           "need_mb": NEED_MB, "free_mb": free, "fits": fits,
+           "need_mb": NEED_MB, "free_mb": free, "free_room_mb": room,
+           "server_mb": mine, "fits": fits,
            "vram": v, "last": dict(_last)}
     if miss:
         out["why"] = miss[0]
     elif not fits:
         out["why"] = ("显存不够：要 %d MiB（另留 %d），现在只剩 %d MiB —— 把识别档切成 sv（0 显存），"
-                      "或关掉 VRChat 再试" % (NEED_MB, keep, free))
+                      "或关掉 VRChat 再试" % (NEED_MB, keep, room))
     return out
 
 
@@ -221,6 +230,300 @@ def _read_pcm(path):
     return raw, sr
 
 
+SRV_PORT = 9933
+_srv_lock = threading.Lock()
+_srv = {"proc": None, "port": 0, "t0": 0.0, "load_ms": 0.0, "reqs": 0, "err": "", "warm": False}
+_ref_cache = {}
+
+
+def server_exe(cfg):
+    """llama-server.exe：跟 llama-tts.exe 同目录（同一个 llama.cpp 构建）。"""
+    c = cfg if hasattr(cfg, "get") else {}
+    p = str(c.get("tts_local_server_exe") or "").strip()
+    if p and os.path.isfile(p):
+        return p
+    tts = exe_path(c)
+    if tts:
+        cand = os.path.join(os.path.dirname(tts), "llama-server.exe")
+        if os.path.isfile(cand):
+            return cand
+    return shutil.which("llama-server") or ""
+
+
+def server_args(cfg, port=None):
+    """常驻服务的启动参数。ctx 至少 2048：一句话的音频码比文本长得多。"""
+    c = cfg if hasattr(cfg, "get") else {}
+    exe = server_exe(c)
+    model, mmproj = _ggufs(c)
+    ctx = max(2048, int(c.get("tts_local_ctx") or LEAN_CTX))
+    ub = int(c.get("tts_local_ub") or LEAN_UB)
+    ngl = int(c.get("tts_local_ngl") or 99)
+    port = int(port or c.get("tts_local_port") or SRV_PORT)
+    return [exe, "-m", model, "-mm", mmproj, "-ngl", str(ngl), "-c", str(ctx),
+            "-ub", str(ub), "-fa", "on", "--host", "127.0.0.1", "--port", str(port),
+            "-np", "1", "--no-webui"]
+
+
+def _http(port, method, path, payload=None, timeout=5.0):
+    import http.client
+    import json as _json
+    body = None
+    hdr = {}
+    if payload is not None:
+        body = _json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        hdr["Content-Type"] = "application/json"
+    conn = http.client.HTTPConnection("127.0.0.1", int(port), timeout=timeout)
+    conn.request(method, path, body=body, headers=hdr)
+    return conn, conn.getresponse()
+
+
+def _ref_b64(cfg):
+    """参考样本的 base64（按 mtime 缓存：每句都读 300 KB 太浪费）。"""
+    ref, reftext = ref_pair(cfg)
+    if not ref or not os.path.isfile(ref):
+        return "", ""
+    st = os.stat(ref)
+    key = (ref, int(st.st_mtime), st.st_size)
+    hit = _ref_cache.get("k")
+    if hit != key:
+        import base64
+        with open(ref, "rb") as fh:
+            _ref_cache["b"] = base64.b64encode(fh.read()).decode("ascii")
+        _ref_cache["k"] = key
+    return _ref_cache["b"], reftext
+
+
+def server_up(cfg, timeout=1.5):
+    c = cfg if hasattr(cfg, "get") else {}
+    port = int(c.get("tts_local_port") or SRV_PORT)
+    try:
+        conn, r = _http(port, "GET", "/health", None, timeout)
+        body = r.read()
+        conn.close()
+        return r.status == 200 and b"ok" in body
+    except Exception:
+        return False
+
+
+def server_status(cfg=None):
+    """常驻服务活着吗。proc 不在手上（后端重启过、服务成了孤儿）就按端口探一次认领。"""
+    c = cfg if hasattr(cfg, "get") else {}
+    proc = _srv.get("proc")
+    alive = bool(proc is not None and proc.poll() is None)
+    adopted = False
+    if not alive and server_up(c, timeout=0.3):
+        alive = adopted = True           # 端口上真有服务：算活着，但 pid 不知道
+    return {"up": alive, "port": int(_srv.get("port") or (c.get("tts_local_port") or SRV_PORT)),
+            "load_ms": round(float(_srv.get("load_ms") or 0.0), 1),
+            "reqs": int(_srv.get("reqs") or 0), "warm": bool(_srv.get("warm")),
+            "pid": (proc.pid if (alive and proc is not None) else 0),
+            "adopted": adopted, "err": str(_srv.get("err") or "")[:300]}
+
+
+def server_start(cfg, log=None, wait=None):
+    """拉起常驻 llama-server 并等它真能说话。载入只付这一次（实测 3.3–4.7 s）。"""
+    import subprocess
+    log = log or util.log
+    c = cfg if hasattr(cfg, "get") else {}
+    st = status(c)
+    if not st["ok"]:
+        raise RuntimeError(st.get("why") or "本地 TTS 还没配齐")
+    if not st["fits"]:
+        raise RuntimeError(st.get("why") or "显存不够")
+    with _srv_lock:
+        if server_up(c):
+            return server_status(c)
+        proc = _srv.get("proc")
+        if proc is not None and proc.poll() is None:      # 上一条还活着但还没就绪
+            pass
+        else:
+            dead = _srv_log_path()
+            fh = open(dead, "ab")
+            args = server_args(c)
+            env = dict(os.environ)
+            env["PATH"] = os.path.dirname(args[0]) + os.pathsep + env.get("PATH", "")
+            flags = 0
+            if hasattr(subprocess, "CREATE_NO_WINDOW"):
+                flags = subprocess.CREATE_NO_WINDOW
+            t0 = time.time()
+            try:
+                proc = subprocess.Popen(args, stdout=fh, stderr=subprocess.STDOUT, env=env,
+                                        cwd=os.path.dirname(args[0]) or None,
+                                        stdin=subprocess.DEVNULL, creationflags=flags)
+            finally:
+                fh.close()
+            _srv.update({"proc": proc, "port": int(c.get("tts_local_port") or SRV_PORT),
+                         "t0": t0, "load_ms": 0.0, "reqs": 0, "err": "", "warm": False})
+        deadline = time.time() + float(wait or 120.0)
+        while time.time() < deadline:
+            if proc.poll() is not None:
+                _srv["err"] = "服务进程退出了（看 %s）" % os.path.basename(_srv_log_path())
+                raise RuntimeError(_srv["err"])
+            if server_up(c):
+                _srv["load_ms"] = (time.time() - float(_srv.get("t0") or time.time())) * 1000.0
+                break
+            time.sleep(0.3)
+        else:
+            _srv["err"] = "服务 120 s 没就绪（看 %s）" % os.path.basename(_srv_log_path())
+            raise RuntimeError(_srv["err"])
+    try:                                # 预热一次：把 mtmd 图与解码器建好（3.0 s），别让第一句背
+        server_speak(c, "テスト。", "ja", timeout=120.0, warm=True)
+        _srv["warm"] = True
+    except Exception as e:              # noqa: BLE001
+        _srv["err"] = "预热失败：" + str(e)[:200]
+    log("本地 TTS 常驻服务就绪：端口 %s，载入 %.1f s" % (
+        _srv.get("port"), float(_srv.get("load_ms") or 0) / 1000.0), "info", "tts")
+    return server_status(c)
+
+
+def _pid_on_port(port, text=None):
+    """谁在听这个端口（netstat 解析）。后端重启过就会用到：服务成了孤儿，只能按端口找。"""
+    if text is None:
+        try:
+            p = subprocess.run(["netstat", "-ano", "-p", "tcp"], capture_output=True,
+                               timeout=8.0)
+            text = (p.stdout or b"").decode("utf-8", "replace")
+        except Exception:               # noqa: BLE001
+            return 0
+    want = ":%d" % int(port)
+    for ln in text.splitlines():
+        parts = ln.split()
+        if len(parts) < 5 or parts[0].upper() != "TCP":
+            continue
+        if not parts[1].endswith(want) or parts[3].upper() != "LISTENING":
+            continue
+        try:
+            return int(parts[4])
+        except ValueError:
+            continue
+    return 0
+
+
+def server_stop(log=None):
+    """停掉常驻服务（切回云端时把 2.6 GB 显存还回去）。"""
+    log = log or util.log
+    proc = _srv.get("proc")
+    port = int(_srv.get("port") or SRV_PORT)
+    _srv.update({"proc": None, "reqs": 0, "warm": False, "load_ms": 0.0})
+    stopped = False
+    if proc is not None and proc.poll() is None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=10)
+            stopped = True
+        except Exception:               # noqa: BLE001
+            try:
+                proc.kill()
+                stopped = True
+            except Exception:           # noqa: BLE001
+                pass
+    if not stopped:                     # 孤儿（后端重启过）：按端口找 pid 收掉
+        pid = _pid_on_port(port)
+        if pid:
+            try:
+                subprocess.run(["taskkill", "/PID", str(pid), "/F"], capture_output=True,
+                               timeout=10.0)
+                stopped = True
+            except Exception:           # noqa: BLE001
+                pass
+    if stopped:
+        log("本地 TTS 常驻服务已停（显存还回去了）", "info", "tts")
+    return {"up": False, "stopped": stopped}
+
+
+def _srv_log_path():
+    d = getattr(_paths, "LOG_DIR", None) or os.path.join(_paths.OUT, "logs")
+    try:
+        os.makedirs(d, exist_ok=True)
+    except Exception:                   # noqa: BLE001
+        pass
+    return os.path.join(d, "tts-server.log")
+
+
+def server_speak(cfg, text, lang="ja", on_chunk=None, timeout=None, warm=False):
+    """走常驻服务合成：pcm16 流式。返回 (pcm, info)，info 带首包 ttfa_s。"""
+    c = cfg if hasattr(cfg, "get") else {}
+    if not server_up(c):
+        server_start(c)
+    port = int(c.get("tts_local_port") or SRV_PORT)
+    ref_b64, reftext = _ref_b64(c)
+    payload = {"input": str(text), "lang": (lang or "ja")[:5], "response_format": "pcm16",
+               "stream": True}
+    if ref_b64:
+        payload["speaker_ref_b64"] = ref_b64
+        if reftext:
+            payload["speaker_ref_text"] = reftext
+    timeout = float(timeout or c.get("tts_local_timeout") or 90.0)
+    t0 = time.time()
+    conn, r = _http(port, "POST", "/tts", payload, timeout=timeout)
+    if r.status != 200:
+        msg = r.read()[:400].decode("utf-8", "replace")
+        conn.close()
+        raise RuntimeError("常驻服务合成失败 HTTP %s：%s" % (r.status, msg))
+    sr = 24000
+    ctype = r.getheader("Content-Type") or ""
+    for part in ctype.split(";"):
+        part = part.strip()
+        if part.startswith("rate="):
+            try:
+                sr = int(part[5:])
+            except ValueError:
+                pass
+    buf = bytearray()
+    ttfa = None
+    chunks = 0
+    while True:
+        b = r.read1(65536) if hasattr(r, "read1") else r.read(65536)
+        if not b:
+            break
+        if ttfa is None:
+            ttfa = time.time() - t0
+        chunks += 1
+        buf += b
+        if on_chunk is not None and not warm:
+            try:
+                on_chunk(bytes(b))
+            except Exception:           # noqa: BLE001
+                pass
+    conn.close()
+    ms = (time.time() - t0) * 1000.0
+    pcm = bytes(buf)
+    if not warm:
+        _srv["reqs"] = int(_srv.get("reqs") or 0) + 1
+    info = {"ms": round(ms, 1), "audio_s": round(len(pcm) / 2.0 / sr, 2), "sr": sr,
+            "engine": "local-server", "ttfa_s": round(ttfa, 3) if ttfa else None,
+            "chunks": chunks, "ref": os.path.basename(ref_pair(c)[0] or "")}
+    if warm:
+        return pcm, info
+    _last.clear()
+    _last.update(info)
+    return pcm, info
+
+
+def speak_stream(cfg, text, lang="ja", timeout=None):
+    """给 Synth.stream() 用：边到边吐 PCM 块（服务端其实整句算完才回，但接口留着不阻塞）。"""
+    import queue
+    q = queue.Queue()
+    box = {}
+
+    def worker():
+        try:
+            server_speak(cfg, text, lang, on_chunk=lambda b: q.put(b), timeout=timeout)
+            q.put(None)
+        except Exception as e:          # noqa: BLE001
+            box["err"] = e
+            q.put(None)
+
+    th = threading.Thread(target=worker, name="tts-local-stream", daemon=True)
+    th.start()
+    while True:
+        item = q.get()
+        if item is None:
+            break
+        yield item
+    if box.get("err") is not None:
+        raise box["err"]
+
 def synth(cfg, text, lang="ja", log=None, timeout=None):
     """整段合成。返回 (pcm int16 mono 24k, info)。含载入约 5 s，但一分钱不花。"""
     log = log or util.log
@@ -234,6 +537,16 @@ def synth(cfg, text, lang="ja", log=None, timeout=None):
     if not st["fits"]:
         raise RuntimeError(st.get("why") or "显存不够")
     timeout = float(timeout or c.get("tts_local_timeout") or 90.0)
+    if c.get("tts_local_server", True):          # 常驻服务：模型只载入一次（默认路线）
+        try:
+            pcm, info = server_speak(c, text, lang, timeout=timeout)
+            info["ref"] = os.path.basename(st["ref"] or "")
+            log("本地合成（常驻）%s：音频 %.2f s，全程 %.2f s（首包 %.2f s）" % (
+                info["ref"] or "默认音色", info["audio_s"], info["ms"] / 1000.0,
+                info.get("ttfa_s") or 0.0), "info", "tts")
+            return pcm, info
+        except Exception as e:                  # noqa: BLE001
+            log("常驻服务没合成出来（%s），改用一次性进程" % str(e)[:160], "warn", "tts")
     if not _lock.acquire(timeout=0.2):
         raise RuntimeError("本地合成正在跑另一句：一次只能开一个进程（2.6 GB 显存）")
     tmp = tempfile.mkdtemp(prefix="vrdub-tts-")
