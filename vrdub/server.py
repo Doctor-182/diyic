@@ -96,6 +96,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(self.app.api_env({}))
             if path == "/api/voice_clone":
                 return self._json(self.app.api_voice_job({}))
+            if path == "/api/tts_local":
+                return self._json(self.app.api_tts_local({}))
             if path == "/api/spk":
                 return self._json(self.app.api_spk({}))
             if path == "/api/win":
@@ -147,6 +149,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(self.app.api_env(body))
             if path == "/api/tts_test":
                 return self._json(self.app.api_tts_test(body))
+            if path == "/api/tts_local":
+                return self._json(self.app.api_tts_local(body))
             if path == "/api/voice_sample":
                 return self._json(self.app.api_voice_sample(body))
             if path == "/api/voice_clone":

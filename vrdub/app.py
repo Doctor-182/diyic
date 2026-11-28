@@ -31,6 +31,7 @@ from . import osc as oscmod
 from . import procloop as procloopmod
 from . import server as srvmod
 from . import tts as ttsmod
+from . import tts_local as ttslocalmod
 from . import util
 from . import version
 from . import paths as pathmod
@@ -1223,6 +1224,8 @@ class App:
             "voice_job": (dict(self.voice_job) if isinstance(self.voice_job, dict) else None),
             # 人设卡（预设 + 自定义口吻）。前端只读这里，不写死三张卡的名字。
             "persona": personamod.describe(),
+            # 合成引擎（cloud/local）与本地档的自检（模型齐不齐、显存够不够、上次多快）
+            "tts": {"engine": self.synth.engine(), "local": ttslocalmod.status(c)},
             "metrics": met,
             # 分人：几个簇、每簇几段、耗时（界面上的「分人」行读这个）
             "spk": spkst,
@@ -1974,6 +1977,46 @@ class App:
             util.log("云端删除失败（本地已移除）：%r" % (e,), "warn", "voice")
         return {"ok": True, "voices": self.voice_list(), "cur": str(self.cfg.get("voice") or "")}
 
+    def api_tts_local(self, body):
+        """本地 TTS 档的自检 / 装参考样本 / 试一句。
+
+        action 省略时：给了 ref 就当 set，否则当 status。
+        """
+        body = body or {}
+        act = str(body.get("action") or ("set" if body.get("ref") else "status")).strip().lower()
+        if act == "set":
+            try:
+                r = ttslocalmod.set_ref(self.cfg, body.get("ref"), body.get("text") or "")
+            except Exception as e:                        # noqa: BLE001
+                return {"ok": False, "err": str(e)[:300]}
+            patch = {"tts_local_ref": r["ref"]}
+            if r["text"]:
+                patch["tts_local_reftext"] = r["text"]
+            if body.get("engine"):
+                patch["tts_engine"] = str(body["engine"])
+            self.api_cfg(patch)
+            util.log("本地 TTS 参考样本已装入 %s（%.2f s）" % (r["ref"], r["secs"]), "info", "tts")
+            return {"ok": True, "ref": r["ref"], "secs": r["secs"], "text": r["text"],
+                    "local": ttslocalmod.status(self.cfg)}
+        if act == "preview":
+            text = str(body.get("text") or "こんにちは、こっちの声はどう？").strip()
+            lang = str(body.get("lang") or self.cfg.get("dst_lang", "ja"))
+            try:
+                pcm, info = ttslocalmod.synth(self.cfg, text, lang, log=util.log)
+            except Exception as e:                        # noqa: BLE001
+                return {"ok": False, "err": str(e)[:300], "local": ttslocalmod.status(self.cfg)}
+            if body.get("play", True) and pcm:
+                dev = int(self.cfg.get("mon_dev", 18))
+                threading.Thread(target=lambda: audio.play_pcm(dev, pcm, 24000,
+                                                               float(self.cfg.get("gain", 1.0)),
+                                                               log=util.log),
+                                 name="tts-local-test", daemon=True).start()
+            return {"ok": True, "ms": info["ms"], "audio_s": info["audio_s"],
+                    "synth_s": info.get("synth_s"), "gen_s": info.get("gen_s"),
+                    "vocoder_s": info.get("vocoder_s"), "text": text, "lang": lang,
+                    "engine": "local", "local": ttslocalmod.status(self.cfg)}
+        return {"ok": True, "local": ttslocalmod.status(self.cfg)}
+
     def api_tts_test(self, body):
         body = body or {}
         text = (body.get("text") or "こんにちは、聞こえてますか。こちらはテストです。").strip()
@@ -1991,7 +2034,7 @@ class App:
         audio_s = len(pcm) / 2.0 / 24000.0
         res = {"ok": True, "ms": round(ms, 1), "first_pkt_ms": round(first, 1),
                "audio_s": round(audio_s, 2), "text": text, "lang": lang,
-               "speed": round(spd, 2), "rate": rate}
+               "speed": round(spd, 2), "rate": rate, "engine": self.synth.engine()}
         self.bus.emit("tts_test", res)
         util.log(f"试听：首包 {first:.0f}ms / 共 {ms:.0f}ms / {audio_s:.1f}s 音频", "info", "tts")
         if play and pcm:

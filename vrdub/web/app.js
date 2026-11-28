@@ -1196,6 +1196,7 @@
     if (s.mic) st.mic = Object.assign({}, st.mic, s.mic);
     if (s.ocr) st.ocr = Object.assign({}, st.ocr, s.ocr);
     if (s.asr) st.asr = Object.assign({}, st.asr, s.asr);
+    if (s.tts) st.tts = Object.assign({}, st.tts, s.tts);
     st.micOn = (st.mic && st.mic.on !== undefined) ? !!st.mic.on : !!st.cfg.mic_on;
     st.pid = s.pid || 0;
     st.ver = s.ver || "";
@@ -1215,6 +1216,30 @@
       .forEach(function (seg) { onSeg(seg); });
     renderChains();
     renderVocab(st.vocabFromState);
+    renderTtsLocal(st.tts);
+  }
+
+  /* 本地合成档的状态行：齐不齐、显存够不够、上次多快。空/没配就说清楚缺什么。 */
+  function renderTtsLocal(t) {
+    if (!els.ttsLocalOut) return;
+    t = t || {};
+    var L = t.local || {};
+    if (t.engine !== "local") {
+      setTx(els.ttsLocalOut, "现在走云端（首包约 0.8 s、不占显存）。换本地：选上面那栏「本地 Qwen3-TTS」，再点「本地试一句」。");
+      return;
+    }
+    var bits = [];
+    if (!L.ok) bits.push("还缺：" + ((L.miss || [])[0] || "配置"));
+    if (L.ok && !L.fits) bits.push(L.why || "显存不够");
+    if (L.ok && L.fits) {
+      bits.push("就绪 · 参考 " + (L.ref ? String(L.ref).split(/[\\/]/).pop() : "–") +
+        (L.ref_secs ? " " + Number(L.ref_secs).toFixed(1) + " s" : "") +
+        " · 要 " + fmtInt(L.need_mb) + " MiB / 空 " + (L.free_mb >= 0 ? fmtInt(L.free_mb) : "?") + " MiB");
+      if (L.last && L.last.ms) {
+        bits.push("上次 " + fmtInt(L.last.ms) + " ms（音频 " + Number(L.last.audio_s || 0).toFixed(2) + " s）");
+      }
+    }
+    setTx(els.ttsLocalOut, bits.join(" · "));
   }
 
   /* 识别引擎徽标：A/B 各一格（本地/云端），title 里带精修模型现状 */
@@ -1654,6 +1679,8 @@
     els.logs = $("#logs"); els.logAuto = $("#logAuto");
     els.ttsText = $("#ttsText"); els.ttsLang = $("#ttsLang"); els.ttsPlay = $("#ttsPlay");
     els.btnTts = $("#btnTts"); els.ttsOut = $("#ttsOut");
+    els.ttsEngine = $("#ttsEngine"); els.btnTtsLocal = $("#btnTtsLocal");
+    els.ttsLocalOut = $("#ttsLocalOut");
     els.ocrX = $("#ocrX"); els.ocrY = $("#ocrY"); els.ocrW = $("#ocrW"); els.ocrH = $("#ocrH");
     els.ocrOut = $("#ocrOut");
     els.keyVal = $("#keyVal"); els.keyHost = $("#keyHost"); els.keyState = $("#keyState");
@@ -2073,6 +2100,37 @@
       var text = (els.ttsText.value || "").trim();
       if (!text) { log("warn", "试听文本是空的"); return; }
       runTts(text, els.ttsLang.value, !!els.ttsPlay.checked, els.btnTts, false);
+    });
+
+    // 本地合成试一句：不花钱，但要把模型载进显存（2.6 GB），慢 6–8 s
+    if (els.btnTtsLocal) els.btnTtsLocal.addEventListener("click", function () {
+      var text = (els.ttsText.value || "").trim();
+      if (!text) { log("warn", "本地试一句：文本是空的"); return; }
+      var btn = els.btnTtsLocal;
+      btn.disabled = true;
+      if (els.ttsLocalOut) setTx(els.ttsLocalOut, "正在载入本地模型（第一次约 5 s）并合成…");
+      log("info", "本地合成开始：" + text.length + " 字");
+      apiPost("/api/tts_local", { action: "preview", text: text, lang: els.ttsLang.value,
+                                  play: !!els.ttsPlay.checked }).then(function (j) {
+        btn.disabled = false;
+        if (!j || j.ok === false) {
+          var why = (j && (j.err || (j.local && j.local.why))) || "失败";
+          if (els.ttsLocalOut) setTx(els.ttsLocalOut, why);
+          log("err", "本地合成：" + why);
+          return;
+        }
+        var txt = fmtInt(j.ms) + " ms（合成 " +
+          Number(j.synth_s || 0).toFixed(2) + " s：生成 " + Number(j.gen_s || 0).toFixed(2) +
+          " + vocoder " + Number(j.vocoder_s || 0).toFixed(2) + "）· 音频 " +
+          Number(j.audio_s || 0).toFixed(2) + " s";
+        if (els.ttsLocalOut) setTx(els.ttsLocalOut, txt);
+        log("info", "本地合成完成 " + txt);
+        renderTtsLocal({ engine: "local", local: j.local });
+      }).catch(function (e) {
+        btn.disabled = false;
+        if (els.ttsLocalOut) setTx(els.ttsLocalOut, "请求失败：" + (e && e.message ? e.message : e));
+        log("err", "本地合成请求失败");
+      });
     });
 
     // OCR 标定

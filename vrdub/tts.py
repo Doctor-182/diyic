@@ -10,6 +10,7 @@ import base64
 import time
 
 from . import util
+from . import tts_local
 
 PATH = "/api/v1/services/audio/tts/SpeechSynthesizer"
 MODEL = "qwen-audio-3.0-tts-plus"
@@ -34,9 +35,35 @@ class Synth:
             inp["rate"] = float(rate)
         return {"model": MODEL, "input": inp}
 
+    def engine(self) -> str:
+        """当前合成走哪边。cfg.tts_engine 只管这一处，别在调用方再判。"""
+        return "local" if str(self.cfg.get("tts_engine") or "cloud").strip().lower() == "local" else "cloud"
+
+    def _local_try(self, text, lang, timeout):
+        """本地档试一次：成功返回 pcm(bytes)，失败返回 None（原因已写日志）。
+
+        失败要往云端退——本地挂了不该让这句话彻底不出声。
+        """
+        try:
+            pcm, _info = tts_local.synth(self.cfg, text, lang, log=self.log,
+                                         timeout=max(float(timeout or 0), 120.0))
+            return pcm or None
+        except Exception as e:                            # noqa: BLE001
+            self.log("本地合成失败（%s），这一句改走云端" % str(e)[:160], "warn", "tts")
+            return None
+
     def stream(self, text: str, voice: str, lang: str = "ja", rate=None, tags=None,
                timeout: float = 25.0):
-        """yield PCM bytes（24k int16 mono）。首个 chunk 到达即 yield。"""
+        """yield PCM bytes（24k int16 mono）。云端首个 chunk 到达即 yield。
+
+        本地档没有流式（llama-tts 写完整个 wav 才落盘），所以整段一次 yield，
+        首包 = 总耗时 ≈ 5 s 载入 + 合成。
+        """
+        if self.engine() == "local":
+            pcm = self._local_try(text, lang, timeout)
+            if pcm:
+                yield pcm
+                return
         body = self._body(text, voice, lang, rate, tags)
         buf = b""
         for ch in self.net.stream(PATH, body, timeout=timeout,

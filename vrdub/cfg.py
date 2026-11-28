@@ -59,6 +59,19 @@ DEFAULTS = {
     # 音色复刻：样本走哪个模型训练、走哪个端点（套餐端点不一定开放复刻，auto = 先套餐再按量）
     "voice_clone_model": "qwen-audio-3.0-tts-plus",
     "voice_clone_endpoint": "auto",
+    # 合成走哪边：cloud = 阿里云 tts-plus（首包 0.78 s、0 显存、用克隆的 t3）
+    #             local = 本地 Qwen3-TTS 1.7B（llama-tts CLI：含载入约 5 s、占 2.6 GB 显存，但
+    #                     不花钱、不外传语音、断网也能用；适合打一句/预合成，A 链实时仍建议云端）
+    "tts_engine": "cloud",
+    "tts_local_exe": "",        # 空 = 项目内 tools/llama-tts/llama-tts.exe / PATH
+    "tts_local_model": "",      # 空 = models/tts/<任意目录>/ 里挑 backbone.gguf
+    "tts_local_mmproj": "",     # 空 = 同目录里挑 mmproj*.gguf（vocoder）
+    "tts_local_ref": "",        # 空 = 用户目录 config/voice/ref.wav（set_ref 会写这里）
+    "tts_local_reftext": "",    # 参考样本说了什么（不配对，克隆会跑偏）
+    "tts_local_ctx": 1024,      # 精简档：ctx 2048->1024 省 112 MiB KV
+    "tts_local_ub": 128,        # 精简档：compute buffer 617->154 MiB
+    "tts_local_ngl": 99,
+    "tts_local_timeout": 90.0,
     "out_on": True,
     "in_on": True,
     # 两个正交总闸：链开关关的是「这条链干不干活」，总闸关的是「整机允许它干什么」。
@@ -479,6 +492,17 @@ def clamp_cfg(d: dict) -> dict:
         d["voice_clone_endpoint"] = "auto"
     _vcm = str(d.get("voice_clone_model") or "").strip()
     d["voice_clone_model"] = _vcm[:60] if _vcm else "qwen-audio-3.0-tts-plus"
+    # 合成引擎与本地档参数：引擎只有两档；路径只留有限长度（防止有人把整段命令行塞进来）
+    _te = str(d.get("tts_engine", "cloud") or "cloud").strip().lower()
+    d["tts_engine"] = _te if _te in ("cloud", "local") else "cloud"
+    for _k in ("tts_local_exe", "tts_local_model", "tts_local_mmproj", "tts_local_ref"):
+        d[_k] = str(d.get(_k) or "").strip()[:400]
+    _rt = d.get("tts_local_reftext", "")
+    d["tts_local_reftext"] = (str(_rt) if isinstance(_rt, str) else "").strip()[:400]
+    d["tts_local_ctx"] = max(256, min(4096, int(d.get("tts_local_ctx", 1024) or 1024)))
+    d["tts_local_ub"] = max(32, min(512, int(d.get("tts_local_ub", 128) or 128)))
+    d["tts_local_ngl"] = max(0, min(999, int(d.get("tts_local_ngl", 99) or 99)))
+    d["tts_local_timeout"] = max(15.0, min(600.0, float(d.get("tts_local_timeout", 90.0) or 90.0)))
     _dkst = str(d.get("danmaku_style", "card") or "card").strip().lower()
     d["danmaku_style"] = _dkst if _dkst in ("card", "plain", "bar", "neon") else "card"
     d["danmaku_speed"] = max(2.5, min(20.0, float(d.get("danmaku_speed", 7.0) or 7.0)))

@@ -317,6 +317,14 @@
           </button>
         </div>
         <div class="ttsout" id="ttsOut">试听不占麦克风</div>
+        <div class="ttsrow">
+          <select id="ttsEngine" data-cfg="tts_engine" title="合成走哪边：云端首包 0.8 s、0 显存；本地不花钱、不外传，但每句要先载入 5 s">
+            <option value="cloud">云端 tts-plus</option>
+            <option value="local">本地 Qwen3-TTS</option>
+          </select>
+          <button class="btn ghost" id="btnTtsLocal" title="用本地模型念上面这句话：会占 2.6 GB 显存，第一次先载入模型">本地试一句</button>
+        </div>
+        <div class="ttsout" id="ttsLocalOut">本地档读「音色」卡那段参考样本；要换声音就把一条 10–20 s 的 wav 丢进参考位。</div>
       </section>
 
       <section class="card">
