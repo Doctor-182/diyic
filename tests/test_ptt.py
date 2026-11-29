@@ -30,7 +30,9 @@ class FakeASR:
         self.fail = fail
 
     def transcribe_fast(self, pcm16, lang="auto", e=None):
-        self.calls.append({"n": len(pcm16), "lang": lang, "e": e})
+        dt = getattr(pcm16, "dtype", None)
+        self.calls.append({"n": len(pcm16), "lang": lang, "e": e,
+                           "dtype": None if dt is None else str(dt)})
         if self.fail:
             raise RuntimeError("asr boom")
         return self.out, self.engine, self.ms
@@ -133,7 +135,8 @@ def main():
         c = a.asr.calls[-1]
         ok(c["lang"] == "zh", "识别语言固定中文（A 链源语）")
         ok(c["e"] == "qwen17", "引擎跟 A 链的档走")
-        ok(c["n"] == 16000 * 2, "48 kHz 的一段被重采样成 16 kHz（32000 字节）")
+        ok(c["n"] == 16000, "48 kHz 的一段被重采样成 16 kHz（16000 个采样）")
+        ok(c.get("dtype") == "int16", "交给识别的是 int16 数组，不是 bytes（bytes 会让 _fbank 抛 ValueError）")
         ok(a.ptt is None, "停完就放开，不会再被当成在录")
         ok(a._ptt_n == 1, "计数 +1")
 
@@ -225,26 +228,28 @@ def main():
         ok(r.get("mic_db") is None, "mic_db 报 None 而不是假值")
 
         print("[7] 小窗口报到：后端重启后还认得那个老窗口")
-        a = build()
-        st = a.ui_state("ball")
-        ok(st["alive"] is False and st["pid"] == 0, "没报到也没进程 → not alive")
-        a.note_win("ball", 4321)
-        st = a.ui_state("ball")
-        ok(st["alive"] and st["pid"] == 4321 and st["adopted"], "报到之后算活着（adopted）")
-        a._win_seen["ball"] = (4321, time.time() - 30.0)
-        ok(not a.ui_state("ball")["alive"], "报到过期（30 s 前）就不算了")
-        # 纸片：窗口写的 pid 文件。收起面板时它不轮询，心跳会过期，但纸片还在。
         import vrdub.child as childmod
         real = childmod.alive_pid
-        childmod.alive_pid = lambda tag: 777 if tag == "ball" else 0
+        # 先假装本机没有窗口在跑（跑测试时用户自己的球是活的，纸片会真返回 pid）
+        childmod.alive_pid = lambda tag: 0
         try:
+            a = build()
+            st = a.ui_state("ball")
+            ok(st["alive"] is False and st["pid"] == 0, "没报到也没进程 → not alive")
+            a.note_win("ball", 4321)
+            st = a.ui_state("ball")
+            ok(st["alive"] and st["pid"] == 4321 and st["adopted"], "报到之后算活着（adopted）")
+            a._win_seen["ball"] = (4321, time.time() - 30.0)
+            ok(not a.ui_state("ball")["alive"], "报到过期（30 s 前）就不算了")
+            # 纸片：窗口写的 pid 文件。收起面板时它不轮询，心跳会过期，但纸片还在。
+            childmod.alive_pid = lambda tag: 777 if tag == "ball" else 0
             st = a.ui_state("ball")
             ok(st["alive"] and st["adopted"] and st["pid"] == 777 and st["paper"] == 777,
                "纸片在 → 认这个窗口（adopted）")
+            a.note_win("nope", 111)
+            ok("nope" not in a._win_seen, "只认 ball / spkui")
         finally:
             childmod.alive_pid = real
-        a.note_win("nope", 111)
-        ok("nope" not in a._win_seen, "只认 ball / spkui")
     finally:
         audio.PttRec = _orig
         audio.name_of = _orig_name

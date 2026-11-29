@@ -1883,14 +1883,19 @@ class App:
                 return {"ok": False, "err": "没录到东西", "secs": round(secs, 2)}
             if sr != 16000:
                 x = util.resample(_np.asarray(x, dtype=_np.float32), sr, 16000)
-            pcm16 = (_np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+            # 注意：上游 transcribe_fast / LocalASR.transcribe 吃的是 **int16 数组**，不是 bytes。
+            # 早先这里 .tobytes() 了一下，于是 _fbank 把 bytes 当字符串转 float → ValueError
+            # （而且 repr 会把整段二进制打进日志和接口返回，一条错误几十 KB）。
+            pcm16 = (_np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2")
             t0 = time.time()
             text, engine, ms = self.asr.transcribe_fast(pcm16, "zh", e=self.chain_a.engine())
             text = util.clean_text(text or "")
             ms = ms or round((time.time() - t0) * 1000.0, 1)
         except Exception as e:                          # noqa: BLE001
-            util.log("长按说话：识别失败 %r" % (e,), "warn", "ptt")
-            return {"ok": False, "err": "识别失败：%r" % (e,), "secs": round(secs, 2)}
+            msg = str(e)[:300]                     # 别把整段二进制 repr 塞进日志和返回体
+            util.log("长按说话：识别失败 %s: %s" % (type(e).__name__, msg), "warn", "ptt")
+            return {"ok": False, "err": "识别失败（%s）：%s" % (type(e).__name__, msg),
+                    "secs": round(secs, 2)}
         if not text:
             util.log("长按说话：%.2f s 没听出字（%s）" % (secs, engine), "warn", "ptt")
             return {"ok": False, "secs": round(secs, 2), "rms_db": round(rms_db, 1), "engine": engine,
