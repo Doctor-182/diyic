@@ -13,6 +13,8 @@ r"""离线验证本地 TTS 档（vrdub/tts_local.py + vrdub/tts.py 的分流）�
   8. Synth.stream：本地档一次吐整段；本地失败自动退回云端
   9. set_ref：<3 s 的样本拒收；正常样本复制进 config/voice/ref.wav
  10. 常驻服务：合成走服务、边到边吐块、服务挂了退回一次性进程（不哑）
+ 11. 流式分块劈开采样：_even_pieces 对齐 + pcm16_to_float 容奇数长度
+ 12. 载入途中切回云端：想启动的那个线程自己把刚拉起的进程撤掉（不留孤儿占显存）
 
 用法：python -m tests.test_tts_local
 """
@@ -319,5 +321,83 @@ ok("按端口找 pid", tl._pid_on_port(9933, NETSTAT) == 23548, tl._pid_on_port(
 ok("不存在的端口返回 0", tl._pid_on_port(9934, NETSTAT) == 0)
 ok("只认 LISTENING", tl._pid_on_port(52100, NETSTAT) == 0)
 
+
+# ---------------------------------------------------------------- 11 流式分块会劈开采样（真机踩过）
+import numpy as np
+from vrdub import util as _util
+odd = b"\x01\x00\x02"                       # 3 字节 = 一个半采样
+f = _util.pcm16_to_float(odd)
+ok("pcm16_to_float 容奇数长度", f.shape[0] == 1 and abs(float(f[0]) - 1 / 32768.0) < 1e-9, f)
+ok("偶数长度照常", _util.pcm16_to_float(b"\x01\x00\x02\x00").shape[0] == 2)
+
+
+def _reader_from(parts):
+    it = iter(parts)
+    return lambda: next(it, b"")
+
+
+got = list(tl._even_pieces(_reader_from([b"\x01", b"\x00\x03", b"\x00\x05\x00"])))
+ok("_even_pieces 每段都是偶数长", all(len(x) % 2 == 0 for x in got)
+   and b"".join(got) == b"\x01\x00\x03\x00\x05\x00", got)
+got2 = list(tl._even_pieces(_reader_from([b"\x01", b"\x00\x03"])))   # 总长 3 → 半个采样丢掉
+ok("_even_pieces 丢掉落单的半采样", b"".join(got2) == b"\x01\x00", got2)
+
+
+# ---------------------------------------------------------------- 12 载入途中切回云端：服务必须当场撤
+import threading as _th
+
+_fake = {"kill": 0, "poll": 0}
+
+
+class _FakeProc(object):
+    pid = 4242
+
+    def poll(self):
+        _fake["poll"] += 1
+        return None                      # 一直活着，模拟载入中
+
+    def kill(self):
+        _fake["kill"] += 1
+
+    def terminate(self):
+        _fake["kill"] += 1
+
+    def wait(self, timeout=None):
+        return 0
+
+
+patch(exe=os.path.join(TMP, "llama-tts.exe"), model=MODEL, mmproj=MMPROJ, ref=REF,
+      reftext="テスト用の参照テキスト", free=6000)
+_cfg = FakeCfg({"tts_local_port": 9933})
+tl._srv.update({"proc": None, "want": False, "port": 9933, "t0": 0.0, "load_ms": 0.0})
+_orig_popen = tl.subprocess.Popen
+_orig_args = tl.server_args
+_orig_sleep = tl.time.sleep
+tl.subprocess.Popen = lambda *a, **k: _FakeProc()
+tl.server_args = lambda cfg=None, port=None: ["x"]
+tl.time.sleep = lambda s: None        # 别真睡 0.3 s
+_err = []
+
+
+def _run():
+    try:
+        tl.server_start(_cfg, log=lambda *a, **k: None, wait=6.0)
+    except Exception as e:              # noqa: BLE001
+        _err.append(str(e))
+
+
+_t = _th.Thread(target=_run)
+_t.start()
+_th.Event().wait(0.15)
+tl._srv["want"] = False               # 用户就在这一刻切回云端
+_t.join(5.0)
+tl.subprocess.Popen = _orig_popen
+tl.server_args = _orig_args
+tl.time.sleep = _orig_sleep
+ok("载入途中切回云端 → 报错退出", bool(_err) and "切回云端" in _err[0], _err[:1])
+ok("载入途中切回云端 → 进程被 kill", _fake["kill"] >= 1, _fake)
+ok("载入途中切回云端 → _srv 不留 proc", tl._srv.get("proc") is None and tl._srv.get("want") is False)
+ok("排队请求不会看到半死的服务", tl.server_status(_cfg)["up"] is False)
 unpatch()
+
 print("RESULT:", "ALL PASS" if all(RES) else "FAILED %d/%d" % (RES.count(False), len(RES)))

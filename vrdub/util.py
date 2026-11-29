@@ -191,7 +191,14 @@ def db_of(x: np.ndarray) -> float:
 
 
 def pcm16_to_float(b: bytes) -> np.ndarray:
-    return np.frombuffer(b, dtype="<i2").astype(np.float32) / 32768.0
+    r"""int16 字节 → float32。奇数长度先丢掉最后半个采样。
+
+    为什么要有这一句：流式来源（llama-server 的 pcm16、HTTP 分块）随时可能把
+    一个采样劈成两半分两次送，np.frombuffer 遇到奇数长度直接
+    ValueError('buffer size must be a multiple of element size') —— A 链整句就哑了。
+    """
+    n = len(b) - (len(b) & 1)
+    return np.frombuffer(b[:n], dtype="<i2").astype(np.float32) / 32768.0
 
 
 def float_to_pcm16(x: np.ndarray) -> bytes:

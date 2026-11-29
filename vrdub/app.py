@@ -144,8 +144,12 @@ class App:
             util.log("没有 DASHSCOPE_TOKENPLAN_KEY（.env.local），云端功能会全挂", "err", "boot")
         threading.Thread(target=self.asr.warm, name="warm", daemon=True).start()
         self._warm_gguf()                   # 选了 GGUF 档就后台先载入，别等第一句话
-        if self.synth.engine() == "local":
-            self._warm_tts()                # 本地合成：载入一次就常驻（否则每句白付 4.6 s）
+        if self.synth.engine() == "local" and bool(self.cfg.get("tts_local_server", True)):
+            # 后台拉起，别把启动流程堵在 33 s 载入上
+            threading.Thread(target=self._warm_tts, name="tts-warm", daemon=True).start()
+        else:
+            # 启动对账：引擎在云端就别留着上次的孤儿服务占 2.6 GB 显存（没有就静默）
+            ttslocalmod.server_stop()
         self.chain_a.start()
         self.chain_b.start()
         if self.cfg.get("chatbox_on", True):
@@ -1470,8 +1474,9 @@ class App:
                 st.get("port"), float(st.get("load_ms") or 0) / 1000.0,
                 "完成" if st.get("warm") else "未完成"), "info", "tts")
         except Exception as e:                            # noqa: BLE001
-            util.log("本地 TTS 常驻服务没起来（%s）：本地档会退回一次性进程" % str(e)[:200],
-                     "warn", "tts")
+            msg = str(e)[:200]
+            lvl = "info" if "切回云端" in msg else "warn"
+            util.log("本地 TTS 常驻服务没起来（%s）：本地档会退回一次性进程" % msg, lvl, "tts")
 
     def _warm_gguf(self):
         r"""启动就预热 GGUF 档。

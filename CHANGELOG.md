@@ -20,7 +20,7 @@
 - **服务生命周期**：`tts_local_server`（默认开）/ `tts_local_port`；切回云端、关开关、退出都会收掉；后端重启后服务成孤儿也能按端口认领（netstat 找 pid）并收掉。CLI（`llama-tts.exe`）降级为兜底，服务挂了自动退回它。
 - 真机数字（t3 素材装的参考样本）：`/api/text_send` 一句 2.16 s 音频 → **tts_ms 1830.6**；`/api/tts_local` 预览 2.08 s 音频 2437 ms、4.64 s 音频 4839 ms；常驻服务载入 3.3–4.7 s（热）/ 34 s（冷读 1.5 GB）；显存 **2587 MiB**；三句日/日/中回听一字不差，声纹余弦 0.75–0.80。
 - **参考样本**：28.4 s 的 t3 素材按静音切 7 段，取第 3 段 6.25 s（−18 dBFS）；文本要 SenseVoice 与 Qwen3-ASR-1.7B **逐字一致**才用。装在 `%LOCALAPPDATA%\VRDub\config\voice\ref.wav` + `ref.txt`，`POST /api/tts_local {"action":"set",...}` 可换。
-- **两条踩过的坑**：默认 `-c 0` 时 vocoder 要 8.8 s（整句 59 s），精简档 `-c 1024 -ub 128 -fa on` 写死在 `build_cmd()`/`server_args()`；常驻服务自己占着那 2600 MiB，`status()` 必须把自己的份额加回「剩余显存」，否则服务一开就把自己判成「装不下」。
+- **三条踩过的坑**：默认 `-c 0` 时 vocoder 要 8.8 s（整句 59 s），精简档 `-c 1024 -ub 128 -fa on` 写死在 `build_cmd()`/`server_args()`；常驻服务自己占着那 2600 MiB，`status()` 必须把自己的份额加回「剩余显存」，否则服务一开就把自己判成「装不下」；**这份 mmproj 没有 reference encoder**，每句都打 `no reference codes … cloning from the speaker embedding only`（1.8–15 s 全打，与长度无关），克隆只走说话人向量——参考 1.8 s→15 s 的余弦只从 0.685 升到 0.813，现在这条 6.25 s 够用。
 - 真值表 `tests/test_tts_local.py`（10 组 33 项：含常驻合成、边到边吐块、服务挂了退回一次性进程、按端口认领孤儿、netstat 解析）。
 
 ### 功能（sv 档与显存看门）
@@ -74,6 +74,9 @@
 - **给别人用但不交出主密钥**：新增 `tools/relay.py` —— 主密钥留在自己机器上，对方拿 `sub-…` 子密钥打网关；校验、路径白名单、每日配额、记账、SSE 原样转发（首块不攒包）。端点支持 `http://host:port`（`vrdub/cfg.py` 的 `_host_of()` 与 `vrdub/net.py` 的 `_parse_host()`），控制台「密钥」卡可直接填网关地址。真值表 `tests/test_relay.py` 7 组 20 项全过；本机回环实测 chat 364 ms（直连 ~340 ms）、SSE 首块 292 ms。官方原生多 key（账号+地域最多 50 把、可设 IP/模型白名单）作为首选方案写进 `docs/子密钥网关.md`。
 
 ### 修正
+- **本地合成整句不出声（`ValueError('buffer size must be a multiple of element size')`）**：`llama-server` 的 `/tts` 是 HTTP 分块回来的，块长可能是奇数，等于把一个 int16 采样劈成两半，`np.frombuffer` 当场抛异常 → A 链那段记「合成失败」、一句都放不出来。**不是精简参数的锅**：服务端日志里 `truncated = 1` 一次都没出现。两头焊死——`tts_local._even_pieces()` 在源头按采样边界切（留 1 字节 carry），`util.pcm16_to_float()` 对奇数长度丢掉最后半个采样。
+- **切回云端不再留着 2.6 GB 显存不放**：载入要 3–33 s，而老代码只在进程已存在时才 kill —— 用户在「载入途中」切回云端，stop 什么都找不到就返回，服务随后自己起来赖着不走。改成 `_srv["want"]` 意图标志：`server_start()` 进门置 True、轮询每圈与预热前各判一次，发现已切回就 `proc.kill()` 并抛「引擎已切回云端，服务撤掉了」；`server_stop()` 先置 False。后端启动时按引擎状态对账（云端档会主动 `server_stop()` 收孤儿），网页「试听」卡还多了一个**卸载本地服务**按钮。实测竞态场景 16 s 内进程数恒 0，日志留「已停（载入途中切回云端，显存还回去了）」。真值表 `tests/test_tts_local.py` 11 组 41 项。
+- **本地合成的速度要照着 GPU 占用看**：同一句 3.5 s 音频，GPU 空闲 1.85 s、VRChat 在世界里（占用 73%）4.9–5.2 s —— 显存够不等于快。`vram.probe()` 现在顺手读 `utilization.gpu`，`status()` 在 ≥25% 时直接写「GPU 正忙（N%）：本地合成会慢 2–3 倍，云端那档反而更快」。
 - **控制台整片卡死（/api/state 无响应、网页每 3 秒重连、子窗口自杀重启）**：`asr_gguf.Resident.acquire()` 载模型时一直握着锁（CUDA 首次 JIT 实测握 59 s），而 `Resident.info()` 用 `with self._lock` 报状态，于是每个 `/api/state` 都排在锁后面一起卡死。改成 `info()` 非阻塞（`acquire(blocking=False)`，拿不到就回上次快照 + `busy:true`）。取证靠新加的 `GET /api/stacks`（把所有线程调用栈写进 `%LOCALAPPDATA%\VRDub\logs\stacks.txt`）；`state()` 另加分段计时，>400 ms 写 warn「state 慢：X 花了 N ms」。
 - **控制台不再「一直重连」**：`tryState` 连上后端后会调 `loadKey()` 拉密钥状态，可它当时被写在 `bind()` 里（局部函数），从外面调是 `ReferenceError`；这个异常被 `fetch` 的 `.catch` 吃掉，被当成「后端连不上」→ 每 3 秒重试一次、每次重开一条事件通道，服务端日志里就是开-关成对地涨、界面永远停在「重连中…」。修法：`renderKey`/`loadKey` 提到模块作用域；`tryState` 拿到 `/api/state` 之后的界面初始化整段套 `try/catch`，出 bug 只报错、不再回落到「连不上」重试；另加 `window.onerror` / `unhandledrejection` 上报到 `/api/clientlog`。实测：新建无头浏览器挂 20 秒只有 1 次打开、0 次关闭（此前 3 秒一次）。
 - **识别没出字不再假装 done**：云端整段没出字（线上实测 `ali HTTP 400: {}`，一次能连丢十几段）先用本地兜一次；本地也没字就把段落标 `drop` 并写明原因，不再以空 `src/dst` 的 `done` 静默收尾。真值表 `tests/test_empty_asr.py` 4 组全过。

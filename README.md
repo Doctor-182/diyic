@@ -135,7 +135,7 @@ docs/             架构、协议、部署、UI、选型与路线图
 
 | 项 | 值 |
 | --- | --- |
-| 每句耗时 | **1.15 s**（1.2 s 音频）/ **2.86 s**（3.7 s）/ **3.43 s**（6.9 s）＝ 0.63–0.95× 实时 |
+| 每句耗时 | **1.15 s**（1.2 s 音频）/ **2.86 s**（3.7 s）/ **3.43 s**（6.9 s）＝ 0.63–0.95× 实时（GPU 空闲时；VRChat 在世界里占着 GPU 时会掉到 1.3×，见下面第 6 条） |
 | 首包 | 与整句几乎同时（1.15 / 2.86 / 3.43 s）——vocoder 在句末才跑，**没有真流式收益** |
 | 载入 | 常驻服务启动时付一次：**3.3–4.7 s**（页缓存热）/ **34 s**（冷读 1.5 GB 权重） |
 | 显存 | **2587 MiB**（`-c 2048 -ub 128 -fa on`；默认参数 2912 MiB 且慢 30 倍） |
@@ -147,6 +147,9 @@ docs/             架构、协议、部署、UI、选型与路线图
 1. **克隆音色不用退化成一次性进程**：`llama-server` 的启动参数确实没有 `--tts-speaker-file`，但 `POST /tts` 支持按请求传 `speaker_ref_b64` + `speaker_ref_text`（本机构建 build 12835 实测）。所以默认路线是**常驻服务**（`tts_local_server=true`，端口 9933）：模型只载入一次，之后每句 1.15–3.43 s。
 2. `llama-tts.exe` CLI 留作兜底：常驻服务起不来才会用，**每句一个新进程**，光载入约 4.6 s（冷读盘 28–34 s）。切引擎/关开关/退出时会把它收掉（后端重启后成了孤儿也能按端口找回来收掉）。
 3. 默认参数是陷阱：`-c 0` 时 vocoder 一项要 8.8 s（整句 59 s）。精简档写死在 `vrdub/tts_local.py` 的 `build_cmd()` / `server_args()` 里，别在别处再拼一遍。
+4. **流式分块会劈开一个采样**（踩过，已修）：`/tts` 的 pcm16 是 HTTP 分块回来的，块长可能是奇数，`np.frombuffer(int16)` 当场 `ValueError('buffer size must be a multiple of element size')` —— A 链整句不出声、记一条「合成失败」。现在两头都焊死：`tts_local._even_pieces()` 在源头按采样边界切，`util.pcm16_to_float()` 对奇数长度丢掉最后半个采样。**这不是精简参数的锅**：`-c 1024 / -ub 128` 下服务端日志 `truncated = 1` 一次都没出现。
+5. **参考音频的 codes 这条构建用不上**：每句服务端都打 `no reference codes (mmproj without reference encoder, or clip too long), cloning from the speaker embedding only` —— 和参考长度无关（1.8 s 到 15 s 都打），是这份 mmproj 没有 reference encoder。所以克隆走的是「说话人向量」路线：参考只决定音色中心。实测（对留出片段的余弦）1.8 s→0.685 / 2.0 s→0.701 / 4.2 s→0.719 / 6.25 s→0.725 / 15 s→0.813，**加长参考收益很小，现在这条 6.25 s 够用**。
+6. **速度对 GPU 争用极敏感**：同一句 3.5 s 音频，GPU 闲时 1.85 s（0.4×），VRChat 在世界里、GPU 占用 73% 时 4.9–5.2 s（约 1.3×）——显存够也不等于快。控制台状态行会在 GPU 占用 ≥25% 时直接写「GPU 正忙（N%）：本地合成会慢 2–3 倍，云端那档反而更快」。要实时对话还是走云端，本地档留给「离线 / 不想把声音传出去」。
 
 参考样本怎么来的：`01_t3_上传素材_五素材按SNR_28.40s.wav`（24 kHz / 28.4 s）按静音切成 7 段，取第 3 段 **6.25 s / −18 dBFS**（有起伏、不像念稿）；文本由 SenseVoice 与 Qwen3-ASR-1.7B **逐字一致**才敢用。样本落在 `%LOCALAPPDATA%\VRDub\config\voice\ref.wav` + `ref.txt`，换样本可以 `POST /api/tts_local {"action":"set","ref":"<wav>","text":"<参考文本>"}`，或直接替换这两个文件。
 

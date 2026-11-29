@@ -323,6 +323,7 @@
             <option value="local">本地 Qwen3-TTS</option>
           </select>
           <button class="btn ghost" id="btnTtsLocal" title="用本地模型念上面这句话：会占 2.6 GB 显存，第一次先载入模型">本地试一句</button>
+          <button class="btn ghost" id="btnTtsUnload" title="把常驻的本地合成服务停掉，2.6 GB 显存立刻还回去（下次再点「本地试一句」会重新载入）">卸载本地服务</button>
         </div>
         <div class="ttsout" id="ttsLocalOut">本地档读「音色」卡那段参考样本；要换声音就把一条 10–20 s 的 wav 丢进参考位。</div>
       </section>

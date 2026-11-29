@@ -148,8 +148,13 @@ def status(cfg=None):
            "ref": ref, "ref_secs": _secs(ref) if (ref and os.path.isfile(ref)) else 0.0,
            "reftext": reftext[:60],
            "need_mb": NEED_MB, "free_mb": free, "free_room_mb": room,
-           "server_mb": mine, "fits": fits,
+           "server_mb": mine, "fits": fits, "gpu_pct": int(v.get("util_pct", -1)),
            "vram": v, "last": dict(_last)}
+    # GPU 正被别人吃（VRChat 在世界里就是 30–90%）：显存够也不等于快。
+    # 实测同一句 3.5 s 音频：空闲 1.5 s（0.4×）、VRChat 满载 4.7–5.2 s（约 1.3×）。
+    if out["gpu_pct"] >= 25:
+        out["slow"] = ("GPU 正忙（%d%%）：本地合成会慢 2–3 倍，云端那档反而更快"
+                       % out["gpu_pct"])
     if miss:
         out["why"] = miss[0]
     elif not fits:
@@ -233,6 +238,10 @@ def _read_pcm(path):
 SRV_PORT = 9933
 _srv_lock = threading.Lock()
 _srv = {"proc": None, "port": 0, "t0": 0.0, "load_ms": 0.0, "reqs": 0, "err": "", "warm": False}
+# 「现在还该不该有服务」：载入要 3–33 s，用户在载入途中切回云端时，
+# 光靠 proc 判生死会漏——那一刻 proc 可能还没建出来，于是服务在切回云端之后
+# 才起来，谁也不会再去关它（2.6 GB 显存就这么被占着）。
+_srv["want"] = False
 _ref_cache = {}
 
 
@@ -330,7 +339,10 @@ def server_start(cfg, log=None, wait=None):
         raise RuntimeError(st.get("why") or "本地 TTS 还没配齐")
     if not st["fits"]:
         raise RuntimeError(st.get("why") or "显存不够")
+    _srv["want"] = True                  # 从现在起「该有服务」，server_stop 会把它翻成 False
     with _srv_lock:
+        if not _srv.get("want"):
+            raise RuntimeError("引擎已切回云端，不起服务了")
         if server_up(c):
             return server_status(c)
         proc = _srv.get("proc")
@@ -356,6 +368,14 @@ def server_start(cfg, log=None, wait=None):
                          "t0": t0, "load_ms": 0.0, "reqs": 0, "err": "", "warm": False})
         deadline = time.time() + float(wait or 120.0)
         while time.time() < deadline:
+            if not _srv.get("want"):        # 载入途中被切回云端：当场撤掉，别留孤儿占显存
+                try:
+                    proc.kill()
+                except Exception:           # noqa: BLE001
+                    pass
+                _srv.update({"proc": None, "warm": False, "load_ms": 0.0})
+                log("本地 TTS 常驻服务已停（载入途中切回云端，显存还回去了）", "info", "tts")
+                raise RuntimeError("引擎已切回云端，服务撤掉了")
             if proc.poll() is not None:
                 _srv["err"] = "服务进程退出了（看 %s）" % os.path.basename(_srv_log_path())
                 raise RuntimeError(_srv["err"])
@@ -366,6 +386,8 @@ def server_start(cfg, log=None, wait=None):
         else:
             _srv["err"] = "服务 120 s 没就绪（看 %s）" % os.path.basename(_srv_log_path())
             raise RuntimeError(_srv["err"])
+    if not _srv.get("want"):
+        raise RuntimeError("引擎已切回云端，服务撤掉了")
     try:                                # 预热一次：把 mtmd 图与解码器建好（3.0 s），别让第一句背
         server_speak(c, "テスト。", "ja", timeout=120.0, warm=True)
         _srv["warm"] = True
@@ -402,6 +424,7 @@ def _pid_on_port(port, text=None):
 def server_stop(log=None):
     """停掉常驻服务（切回云端时把 2.6 GB 显存还回去）。"""
     log = log or util.log
+    _srv["want"] = False                 # 先表态：正在 server_start 里等就绪的线程会自己撤
     proc = _srv.get("proc")
     port = int(_srv.get("port") or SRV_PORT)
     _srv.update({"proc": None, "reqs": 0, "warm": False, "load_ms": 0.0})
@@ -440,6 +463,27 @@ def _srv_log_path():
     return os.path.join(d, "tts-server.log")
 
 
+def _even_pieces(read):
+    r"""把任意分块的字节流切成「偶数长度」的段。
+
+    踩过：HTTP/流式的分块边界会劈开一个 int16 采样，下游 np.frombuffer 立刻
+    ValueError('buffer size must be a multiple of element size')，整句不出声。
+    这里留 1 个字节到下段，落单的半个采样最后直接丢掉（听不出来）。
+    """
+    carry = b""
+    while True:
+        b = read()
+        if not b:
+            break
+        piece = carry + b
+        if len(piece) & 1:
+            carry, piece = piece[-1:], piece[:-1]
+        else:
+            carry = b""
+        if piece:
+            yield piece
+
+
 def server_speak(cfg, text, lang="ja", on_chunk=None, timeout=None, warm=False):
     """走常驻服务合成：pcm16 流式。返回 (pcm, info)，info 带首包 ttfa_s。"""
     c = cfg if hasattr(cfg, "get") else {}
@@ -472,17 +516,15 @@ def server_speak(cfg, text, lang="ja", on_chunk=None, timeout=None, warm=False):
     buf = bytearray()
     ttfa = None
     chunks = 0
-    while True:
-        b = r.read1(65536) if hasattr(r, "read1") else r.read(65536)
-        if not b:
-            break
+    read = (lambda: r.read1(65536)) if hasattr(r, "read1") else (lambda: r.read(65536))
+    for piece in _even_pieces(read):
         if ttfa is None:
             ttfa = time.time() - t0
         chunks += 1
-        buf += b
+        buf += piece
         if on_chunk is not None and not warm:
             try:
-                on_chunk(bytes(b))
+                on_chunk(piece)
             except Exception:           # noqa: BLE001
                 pass
     conn.close()

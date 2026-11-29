@@ -1242,6 +1242,7 @@
     }
     /* 常驻服务：模型只载入一次，之后每句 1.2–3.4 s；没起来就会退回一次性进程（每句多 4.6 s）。 */
     var S = L.server || {};
+    if (els.btnTtsUnload) els.btnTtsUnload.disabled = !S.up;
     if (L.ok && L.fits) {
       if (S.up) {
         bits.push("常驻服务在跑 · 端口 " + (S.port || "?") +
@@ -1251,6 +1252,7 @@
         bits.push("常驻服务没起" + (S.err ? "（" + String(S.err).slice(0, 60) + "）" : "") +
           "：会用一次性进程，每句多约 4.6 s 载入");
       }
+      if (L.slow) bits.push(L.slow);
     }
     setTx(els.ttsLocalOut, bits.join(" · "));
   }
@@ -1693,6 +1695,7 @@
     els.ttsText = $("#ttsText"); els.ttsLang = $("#ttsLang"); els.ttsPlay = $("#ttsPlay");
     els.btnTts = $("#btnTts"); els.ttsOut = $("#ttsOut");
     els.ttsEngine = $("#ttsEngine"); els.btnTtsLocal = $("#btnTtsLocal");
+    els.btnTtsUnload = $("#btnTtsUnload");
     els.ttsLocalOut = $("#ttsLocalOut");
     els.ocrX = $("#ocrX"); els.ocrY = $("#ocrY"); els.ocrW = $("#ocrW"); els.ocrH = $("#ocrH");
     els.ocrOut = $("#ocrOut");
@@ -2143,6 +2146,25 @@
         btn.disabled = false;
         if (els.ttsLocalOut) setTx(els.ttsLocalOut, "请求失败：" + (e && e.message ? e.message : e));
         log("err", "本地合成请求失败");
+      });
+    });
+
+    /* 卸载本地服务：显存立刻还回去。切回云端本来就会自动停，
+       这个按钮是给「本地档下临时腾显存」用的（比如要开 VRChat 又不合成）。 */
+    if (els.btnTtsUnload) els.btnTtsUnload.addEventListener("click", function () {
+      els.btnTtsUnload.disabled = true;
+      if (els.ttsLocalOut) setTx(els.ttsLocalOut, "正在停本地服务…");
+      apiPost("/api/tts_local", { action: "server_stop" }).then(function (j) {
+        var stopped = !!(j && j.stopped);
+        if (els.ttsLocalOut) {
+          setTx(els.ttsLocalOut, stopped ? "本地服务已停，2.6 GB 显存还回去了"
+                                         : "本来就没在跑（已经停着）");
+        }
+        log("info", "本地合成服务：" + (stopped ? "已停" : "本来就没起"));
+        renderTtsLocal({ engine: (els.ttsEngine && els.ttsEngine.value) || "cloud" });
+      }).catch(function (e) {
+        els.btnTtsUnload.disabled = false;
+        if (els.ttsLocalOut) setTx(els.ttsLocalOut, "停服务失败：" + (e && e.message ? e.message : e));
       });
     });
 

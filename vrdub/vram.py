@@ -55,7 +55,7 @@ def _query(timeout=4.0):
     p = exe()
     if not p:
         raise RuntimeError("找不到 nvidia-smi")
-    r = subprocess.run([p, "--query-gpu=memory.total,memory.used,memory.free",
+    r = subprocess.run([p, "--query-gpu=memory.total,memory.used,memory.free,utilization.gpu",
                         "--format=csv,noheader,nounits"],
                        capture_output=True, text=True, timeout=timeout,
                        startupinfo=_no_window())
@@ -67,7 +67,13 @@ def _query(timeout=4.0):
     parts = [x.strip() for x in line[0].split(",")]
     if len(parts) < 3:
         raise RuntimeError("看不懂 nvidia-smi 输出：%r" % line[0][:80])
-    return int(float(parts[0])), int(float(parts[1])), int(float(parts[2]))
+    util = -1
+    if len(parts) >= 4:
+        try:
+            util = int(float(parts[3]))
+        except ValueError:
+            util = -1
+    return int(float(parts[0])), int(float(parts[1])), int(float(parts[2])), util
 
 
 def probe(force=False, cache_s=2.0) -> dict:
@@ -77,11 +83,12 @@ def probe(force=False, cache_s=2.0) -> dict:
         return c
     t0 = time.time()
     try:
-        total, used, free = _query()
+        total, used, free, util = _query()
         d = {"ok": True, "total_mb": total, "used_mb": used, "free_mb": free,
-             "ts": time.time(), "err": "", "ms": round((time.time() - t0) * 1000.0, 1)}
+             "util_pct": util, "ts": time.time(), "err": "",
+             "ms": round((time.time() - t0) * 1000.0, 1)}
     except Exception as e:                          # noqa: BLE001
-        d = {"ok": False, "total_mb": 0, "used_mb": 0, "free_mb": -1,
+        d = {"ok": False, "total_mb": 0, "used_mb": 0, "free_mb": -1, "util_pct": -1,
              "ts": time.time(), "err": str(e)[:160],
              "ms": round((time.time() - t0) * 1000.0, 1)}
     probe._c = d
