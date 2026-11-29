@@ -104,6 +104,10 @@ QPushButton#send { background: #22D3EE; color: #06202A; border: none; border-rad
                    padding: 7px 0; font-weight: 600; font-size: 12px; }
 QPushButton#send:hover { background: #3fe0f5; }
 QPushButton#send:disabled { background: #263140; color: #6F7E92; }
+QPushButton#ptt { background: #16202b; color: #CFE3F2; border: 1px dashed #2f4a63;
+                border-radius: 9px; padding: 7px 0; font-size: 12px; }
+QPushButton#ptt:hover { border-color: #4b7f9c; color: #EAF4FC; }
+QPushButton#ptt[rec="true"] { background: #58202a; color: #FFE3E8; border: 1px solid #a83a4c; }
 QPushButton#mini { background: #151B24; color: #A8B6C8; border: 1px solid #24303f;
                    border-radius: 8px; padding: 4px 8px; font-size: 11px; }
 QPushButton#mini:hover { border-color: #35506a; color: #E7EDF6; }
@@ -297,6 +301,26 @@ class Panel(QWidget):
         self.box.installEventFilter(self)
         v.addWidget(self.box)
 
+        # 长按说话：按住录音、松手出字，直接落进上面那个输入框（不自动发送）。
+        # 为什么不自动发：这段识别可能有一两个错字，人要先看一眼改掉再发出去
+        # （用户 m10504「方便我更改它其中识别错误的部分」，他不太会打字）。
+        # 插入用 insertPlainText：框里选中一段再按住说话，识别结果就替换那一段 ——
+        # 这就是「用嘴改错字」的用法，不用键盘。
+        self.btn_ptt = QPushButton("🎙 按住说话（松手出字）")
+        self.btn_ptt.setObjectName("ptt")
+        self.btn_ptt.setCursor(Qt.PointingHandCursor)
+        self.btn_ptt.setToolTip("按住录音，松手转成文字填进上面的框；先用鼠标选中几个字再按，就替换那几个字。"
+                                "不看 CapsLock 闭麦，识别引擎跟 A 链的档走。")
+        self.btn_ptt.pressed.connect(self._ptt_start)
+        self.btn_ptt.released.connect(self._ptt_stop)
+        v.addWidget(self.btn_ptt)
+        self._ptt_t = QTimer(self)
+        self._ptt_t.setInterval(200)
+        self._ptt_t.timeout.connect(self._ptt_tick)
+        self._ptt_at = 0.0
+        self._ptt_busy = False
+        self._ptt_live = False
+
         opt = QHBoxLayout()
         opt.setSpacing(10)
         self.k_tts = QCheckBox("念出来")
@@ -420,6 +444,24 @@ class Panel(QWidget):
             else:
                 self.res.setText("没发出去：" + str(r.get("err") or "")[:140])
             return
+        if tag == "pttstart":
+            if not r.get("ok"):
+                self._ptt_abort(str(r.get("err") or "开录失败"))
+            return
+        if tag == "ptt":
+            self._ptt_busy = False
+            self.btn_ptt.setEnabled(True)
+            self._ptt_face(False, "🎙 按住说话（松手出字）")
+            if r.get("ok"):
+                txt = str(r.get("text") or "")
+                self.box.insertPlainText(txt)   # 有选区就替换选区（= 用嘴改错字）
+                self.box.setFocus()
+                self.res.setText("听写 %.1f s → %s（%.0f ms）"
+                                 % (float(r.get("secs") or 0.0), str(r.get("engine") or ""),
+                                    float(r.get("asr_ms") or 0.0)))
+            else:
+                self.res.setText(str(r.get("err") or "没听出来")[:140])
+            return
         if tag == "win":
             if not r.get("ok"):
                 self.res.setText("窗口没起来：" + str(r.get("err") or "")[:120])
@@ -454,6 +496,11 @@ class Panel(QWidget):
         self.state_lab.style().unpolish(self.state_lab)
         self.state_lab.style().polish(self.state_lab)
         self.btn.setEnabled(True)
+        p = dict(s.get("ptt") or {})
+        if self._ptt_live and not p.get("rec"):
+            # 后端说没在录，而按钮还按着 = 被 30 s 看门狗或异常停了：界面跟着收，别骗人
+            if time.time() - self._ptt_at > 2.0:
+                self._ptt_abort("录音被后端停了（到上限或麦克风出错），重按一次")
         if not self.c_mic.count():
             self.refresh_now()
 
@@ -493,6 +540,55 @@ class Panel(QWidget):
         if self._loading or val is None:
             return
         self.caller.post("/api/cfg", {key: val}, "cfg", timeout=8.0)
+
+
+    # ---------------------------------------------------------------- 长按说话
+    def _ptt_face(self, rec, text):
+        self.btn_ptt.setProperty("rec", True if rec else False)
+        self.btn_ptt.setText(text)
+        self.btn_ptt.style().unpolish(self.btn_ptt)
+        self.btn_ptt.style().polish(self.btn_ptt)
+
+    def _ptt_abort(self, why):
+        self._ptt_live = False
+        self._ptt_busy = False
+        self._ptt_t.stop()
+        self.btn_ptt.setEnabled(True)
+        self._ptt_face(False, "🎙 按住说话（松手出字）")
+        self.res.setText(str(why)[:140])
+
+    def _ptt_start(self):
+        if self._ptt_busy:
+            return
+        self._ptt_live = True
+        self._ptt_at = time.time()
+        self._ptt_face(True, "● 录音中 0.0 s（松手结束）")
+        self._ptt_t.start()
+        self.caller.post("/api/ptt", {"action": "start"}, "pttstart", timeout=6.0)
+
+    def _ptt_tick(self):
+        if not self._ptt_live:
+            return
+        d = time.time() - self._ptt_at
+        self._ptt_face(True, "● 录音中 %.1f s（松手结束）" % d)
+        if d >= 30.0:                      # 后端 30 s 也会自动停，这里先收手，界面不卡住
+            self.res.setText("到 30 秒上限了，先停在这儿")
+            self._ptt_stop()
+
+    def _ptt_stop(self):
+        if not self._ptt_live:
+            return
+        self._ptt_live = False
+        self._ptt_t.stop()
+        secs = time.time() - self._ptt_at
+        self._ptt_busy = True
+        self.btn_ptt.setEnabled(False)
+        self._ptt_face(False, "识别中…")
+        if secs < 0.3:
+            self.res.setText("太短了：按住说话，说完再松手")
+            self.caller.post("/api/ptt", {"action": "stop"}, "ptt", timeout=30.0)
+            return
+        self.caller.post("/api/ptt", {"action": "stop"}, "ptt", timeout=45.0)
 
     def _send(self):
         text = self.box.toPlainText().strip()

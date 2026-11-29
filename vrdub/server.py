@@ -102,6 +102,8 @@ class H(BaseHTTPRequestHandler):
                 return self._json(self.app.api_spk({}))
             if path == "/api/win":
                 return self._json(self.app.api_win({}))
+            if path == "/api/ptt":
+                return self._json(self.app.api_ptt({}))
             if path == "/api/stacks":
                 return self._json(self.app.api_stacks({}))
             if path == "/api/events":
@@ -167,6 +169,9 @@ class H(BaseHTTPRequestHandler):
                 return self._json(self.app.api_inject(body))
             if path == "/api/text_send":
                 return self._json(self.app.api_text_send(body))
+            if path == "/api/ptt":
+                # 停止时要等识别（本地 150–500 ms、云端 1–2 s），超时给足
+                return self._json(self.app.api_ptt(body))
             if path == "/api/win":
                 return self._json(self.app.api_win(body))
             if path == "/api/mic":

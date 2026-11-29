@@ -797,3 +797,95 @@ def record(dev_in: int, seconds: float, path: str, log=util.log) -> float:
         w.setframerate(rate)
         w.writeframes(i16.tobytes())
     return got / rate
+
+
+class PttRec:
+    """长按说话：按一下开录、松手停，整段原样留在内存里给识别用。
+
+    为什么不复用 A 链那条 Capture/MicStream：
+      1. PTT 要能在 CapsLock 闭麦（mic_on=false）时照常录 —— 它是一条独立的输入流；
+      2. A 链那条交给 VAD 切成小段，PTT 要的是「从按下到松手」的完整一段，中间的气口不能切；
+      3. WASAPI 共享模式允许同一台设备开多条输入流，实测两条并存无冲突。
+    """
+
+    def __init__(self, dev_in: int, log=util.log, blocksize: int = 480):
+        self.idx = int(dev_in)
+        self.log = log
+        self.blocksize = int(blocksize)
+        self.rate = 48000
+        self.ch = 1
+        self._st = None
+        self._th = None
+        self._run = False
+        self._buf = []
+        self._n = 0
+        self._err = None
+        self._t0 = 0.0
+
+    def alive(self) -> bool:
+        return bool(self._run) and self._st is not None
+
+    def start(self):
+        m = _mod()
+        p = pa_inst()
+        d = p.get_device_info_by_index(self.idx)
+        self.rate = int(d["defaultSampleRate"]) or 48000
+        self.ch = 1          # 识别只用单声道，多声道 downmix 到内存也是白费
+        self._st = p.open(format=m.paFloat32, channels=self.ch, rate=self.rate,
+                          input=True, input_device_index=self.idx,
+                          frames_per_buffer=self.blocksize)
+        self._st.start_stream()
+        self._run = True
+        self._buf = []
+        self._n = 0
+        self._err = None
+        self._t0 = time.time()
+        self._th = threading.Thread(target=self._loop, name="ptt-rec", daemon=True)
+        self._th.start()
+        self.log(f"长按说话：开录 #{self.idx} {str(d.get('name') or '')[:24]} {self.rate}Hz",
+                 "info", "audio")
+
+    def _loop(self):
+        while self._run:
+            try:
+                b = self._st.read(self.blocksize, exception_on_overflow=False)
+            except Exception as e:                        # noqa: BLE001
+                self._err = e
+                break
+            try:
+                a = np.frombuffer(b, dtype=np.float32)
+                if self.ch > 1:
+                    a = a.reshape(-1, self.ch).mean(axis=1)
+                self._buf.append(a.copy())
+                self._n += int(a.size)
+            except Exception as e:                        # noqa: BLE001
+                self._err = e
+                break
+
+    def stop(self) -> dict:
+        """停录，返回 {pcm(float32 单声道 @ rate), rate, secs, peak, rms_db, err}。"""
+        self._run = False
+        if self._th is not None:
+            try:
+                self._th.join(1.5)
+            except Exception:
+                pass
+            self._th = None
+        try:
+            if self._st is not None:
+                self._st.stop_stream()
+                self._st.close()
+        except Exception:
+            pass
+        self._st = None
+        pcm = np.concatenate(self._buf) if self._buf else np.zeros(0, np.float32)
+        self._buf = []
+        secs = float(self._n) / float(max(1, self.rate))
+        peak = float(np.abs(pcm).max()) if pcm.size else 0.0
+        if pcm.size:
+            rms = float(np.sqrt(np.mean(np.square(pcm.astype(np.float64)))))
+            rms_db = 20.0 * float(np.log10(max(rms, 1e-7)))
+        else:
+            rms_db = -120.0
+        return {"pcm": pcm, "rate": self.rate, "secs": secs, "peak": peak,
+                "rms_db": rms_db, "err": self._err}

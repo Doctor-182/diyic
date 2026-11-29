@@ -90,6 +90,14 @@ DEFAULTS = {
     "ocr_vl_fallback": True,     # 本地一行没认出来时自动补一次视觉抄字
     "ocr_vl_model": "",          # 空 = 用 mt_model（qwen3.6-flash 本身支持图片）          # C 链源语言：auto/ja/en/ko/zh（auto = 按 OCR 结果逐行判断）
     "mic_on": True,
+    # 悬浮球上的「长按说话」（PTT）：按下开录、松手识别成文字塞进输入框。
+    # 它不看 mic_on / CapsLock 闭麦 —— 用户明说「不受 A 链热键关闭麦克风的影响」，
+    # 因为这是「我现在就要说一句」的显式动作；识别引擎照样跟着 A 链（asr_engine_a），
+    # 想要更准就在控制台把 A 链档切到云端 / GGUF，不用为它单独加按钮。
+    "ptt_on": True,
+    "ptt_dev": 0,               # 0 = 跟 mic_dev
+    "ptt_max": 30.0,            # 一次最长录几秒（防按下去忘了松手占着麦克风）
+    "ptt_min": 0.35,            # 短于这个秒数当误触，不送去识别
     # 设备
     "mic_dev": 23,
     "out_dev": 19,
@@ -449,6 +457,9 @@ def clamp_cfg(d: dict) -> dict:
     """把明显不合法的值拉回边界（在 update 之后由 app 调用）。"""
     d = dict(d)
     d["mic_db"] = max(-70.0, min(-10.0, float(d.get("mic_db", -32))))
+    d["ptt_dev"] = max(0, int(d.get("ptt_dev") or 0))
+    d["ptt_max"] = max(2.0, min(120.0, float(d.get("ptt_max") or 30.0)))
+    d["ptt_min"] = max(0.1, min(3.0, float(d.get("ptt_min") or 0.35)))
     d["loop_db"] = max(-70.0, min(-10.0, float(d.get("loop_db", -24))))
     d["noise_margin"] = max(4.0, min(24.0, float(d.get("noise_margin", 12.0))))
     d["end_silence"] = max(0.25, min(1.5, float(d.get("end_silence", 0.5))))

@@ -114,6 +114,12 @@ class App:
         self.danmaku = None
         self.danmaku_log = None
         self._ui = {}              # {"ball": Popen, "spkui": Popen} 两个小窗口
+        # 悬浮球「长按说话」：一条独立输入流，按下开、松手停，识别出的字塞回输入框。
+        # 它不看 mic_on（CapsLock 闭麦）—— 那正是用户要的：闭麦只挡自动 A 链，手动的照说。
+        self.ptt = None
+        self._ptt_lk = threading.Lock()
+        self._ptt_at = 0.0
+        self._ptt_n = 0
         self._ui_log = {}
         self._io_lk = threading.Lock()
         self.last_crop = None
@@ -604,6 +610,10 @@ class App:
             a_on = (on and bool(self.cfg.get("asr_on", True))
                     and bool(self.cfg.get("out_on", True))
                     and str(self.cfg.get("mode", "trans")) != "pass")
+            # 长按说话正在录这一段时，自动 A 链先让开：否则同一句话会被识别两遍，
+            # 一遍进手写框、一遍自己翻成日语发出去（用户只会觉得「怎么重复了」）。
+            if self.ptt is not None:
+                a_on = False
             if a_on and self.seg_a is not None:
                 self.seg_a.feed(mono, rate)
         except Exception as e:                          # noqa: BLE001
@@ -1244,6 +1254,11 @@ class App:
                         "alive": bool(self.danmaku is not None and self.danmaku.poll() is None)},
             # 小窗口（悬浮球 / 说话人）——前端和窗口自己都读这里
             "win": win,
+            # 长按说话：悬浮球靠 rec 决定按钮是「按住说话」还是「松手结束」
+            "ptt": {"on": bool(c.get("ptt_on", True)),
+                    "rec": self.ptt is not None,
+                    "secs": round(time.time() - self._ptt_at, 1) if self.ptt is not None else 0.0,
+                    "n": self._ptt_n},
             "overlay": {"on": bool(c.get("ocr_overlay")),
                         "pid": getattr(self.overlay, "pid", 0) or 0,
                         "alive": bool(self.overlay is not None and self.overlay.poll() is None),
@@ -1729,6 +1744,94 @@ class App:
         if name and "on" in body:
             self.api_cfg({name + "_on": bool(body.get("on"))})
         return {"ok": True, "win": {nm: self.ui_state(nm) for nm in ("ball", "spkui")}}
+
+    def api_ptt(self, body):
+        r"""悬浮球「长按说话」：start 开录、stop 停录并识别成文字，其它值当 status。
+
+        为什么单开一条路，而不是复用 A 链：
+          · A 链看 mic_on（CapsLock 闭麦），而这个按钮的语义就是「我现在就要说一句」；
+          · A 链边识别边翻译边出声，这里只要**文字** —— 拿到字就塞进输入框，
+            人自己瞄一眼改掉错字，再点「发送」才翻（用户 m10504 的原话：主要是为了方便改识别错的地方，
+            他不怎么会打字）。
+        识别引擎跟着 A 链的档走（asr_engine_a），想要更准就在控制台把 A 链切到云端 / GGUF 档，
+        不为它单独加按钮（用户 m10486：「没必要再多加一个按钮」）。
+        """
+        body = body or {}
+        act = str(body.get("action") or "status").lower()
+        if not bool(self.cfg.get("ptt_on", True)) and act != "status":
+            return {"ok": False, "err": "长按说话关着（配置 ptt_on）"}
+        with self._ptt_lk:
+            rec = self.ptt
+            if act == "start":
+                if rec is not None:
+                    return {"ok": True, "already": True, "secs": round(time.time() - self._ptt_at, 2)}
+                dev = int(self.cfg.get("ptt_dev") or 0) or int(self.cfg.get("mic_dev", 23))
+                rec = audio.PttRec(dev, log=util.log)
+                try:
+                    rec.start()
+                except Exception as e:                  # noqa: BLE001
+                    return {"ok": False, "err": "麦克风打不开（#%d）：%r" % (dev, e)}
+                self.ptt = rec
+                self._ptt_at = time.time()
+                self._ptt_watchdog(rec, float(self.cfg.get("ptt_max", 30.0)))
+                return {"ok": True, "rec": True, "dev": dev}
+            if act != "stop":
+                return {"ok": True, "rec": rec is not None,
+                        "secs": round(time.time() - self._ptt_at, 2) if rec else 0.0,
+                        "n": self._ptt_n}
+            self.ptt = None
+            if rec is None:
+                return {"ok": False, "err": "刚才没在录（按钮状态和后端对不上了，重按一次）"}
+        got = rec.stop()
+        secs = float(got.get("secs") or 0.0)
+        rms_db = float(got.get("rms_db") or -120.0)
+        if got.get("err"):
+            util.log("长按说话：录音流报错 %r" % (got.get("err"),), "warn", "ptt")
+        if secs < float(self.cfg.get("ptt_min", 0.35)):
+            return {"ok": False, "err": "太短了（%.2f s）：按住说话、说完再松手" % secs, "secs": round(secs, 2)}
+        if rms_db < -50.0:
+            return {"ok": False, "secs": round(secs, 2), "rms_db": round(rms_db, 1),
+                    "err": "这段几乎是静音（%d dBFS）：麦克风被静音了或选错设备了" % int(rms_db)}
+        try:
+            import numpy as _np
+            x = got.get("pcm")
+            sr = int(got.get("rate") or 48000)
+            if x is None or not len(x):
+                return {"ok": False, "err": "没录到东西", "secs": round(secs, 2)}
+            if sr != 16000:
+                x = util.resample(_np.asarray(x, dtype=_np.float32), sr, 16000)
+            pcm16 = (_np.clip(x, -1.0, 1.0) * 32767.0).astype("<i2").tobytes()
+            t0 = time.time()
+            text, engine, ms = self.asr.transcribe_fast(pcm16, "zh", e=self.chain_a.engine())
+            text = util.clean_text(text or "")
+            ms = ms or round((time.time() - t0) * 1000.0, 1)
+        except Exception as e:                          # noqa: BLE001
+            util.log("长按说话：识别失败 %r" % (e,), "warn", "ptt")
+            return {"ok": False, "err": "识别失败：%r" % (e,), "secs": round(secs, 2)}
+        if not text:
+            util.log("长按说话：%.2f s 没听出字（%s）" % (secs, engine), "warn", "ptt")
+            return {"ok": False, "secs": round(secs, 2), "rms_db": round(rms_db, 1), "engine": engine,
+                    "err": "没听出字（%.1f dBFS）：凑近一点、说清楚一点再试" % rms_db}
+        self._ptt_n += 1
+        util.log("长按说话：%.2f s →「%s」（%s，%.0f ms）" % (secs, text[:40], engine, ms), "info", "ptt")
+        return {"ok": True, "text": text, "engine": engine, "asr_ms": round(float(ms), 1),
+                "secs": round(secs, 2), "rms_db": round(rms_db, 1)}
+
+    def _ptt_watchdog(self, rec, limit):
+        """按下去忘了松手也别一直占着麦克风：到 ptt_max 自动停（前端会跟着收）。"""
+        def run():
+            time.sleep(max(1.0, limit))
+            with self._ptt_lk:
+                if self.ptt is rec:
+                    self.ptt = None
+                else:
+                    return
+            try:
+                got = rec.stop()
+                util.log("长按说话：录到上限 %.0f s 自动停了（松手没被收到？）" % limit, "warn", "ptt")
+            except Exception:                           # noqa: BLE001
+                pass
+        threading.Thread(target=run, name="ptt-wd", daemon=True).start()
 
     def api_text_send(self, body):
         r"""悬浮球里打一句中文：翻成 A 链目标语言，可选合成出声、可选发 VRChat 聊天框。
