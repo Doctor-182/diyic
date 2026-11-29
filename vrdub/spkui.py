@@ -39,6 +39,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     __package__ = "vrdub"
 
+from . import child as childmod
 from . import uiapi
 
 W = 470
@@ -218,7 +219,7 @@ class SpkWindow(QWidget):
     # ---------------------------------------------------------------- 数据
     def _poll_all(self):
         self.caller.get("/api/spk", "spk", timeout=3.0)
-        self.caller.get("/api/state", "state", timeout=4.0)
+        self.caller.get("/api/state?win=spkui&pid=%d" % os.getpid(), "state", timeout=4.0)
 
     def _on(self, r):
         tag = str(r.get("_tag") or "")
@@ -372,6 +373,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(add_help=True)
     ap.add_argument("--shot", default="", help="渲染成 PNG（自检用，不上屏）")
     a, _rest = ap.parse_known_args()
+    if not a.shot and not childmod.one("spkui"):
+        sys.stderr.write("another spkui is already running\n")
+        return 0
+    if not a.shot:
+        childmod.write_pid("spkui")
     app = QApplication(sys.argv[:1])
     app.setApplicationName("VRDub")
     w = SpkWindow()
@@ -398,7 +404,10 @@ def main() -> int:
         w.close()
         return 0
     w.show()
-    return int(app.exec())
+    try:
+        return int(app.exec())
+    finally:
+        childmod.clear_pid("spkui")
 
 
 if __name__ == "__main__":

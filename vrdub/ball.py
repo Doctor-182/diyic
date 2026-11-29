@@ -39,6 +39,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     __package__ = "vrdub"
 
+from . import child as childmod
 from . import paths as _paths
 from . import uiapi
 
@@ -320,6 +321,7 @@ class Panel(QWidget):
         self._ptt_at = 0.0
         self._ptt_busy = False
         self._ptt_live = False
+        self._ptt_dev = ""      # 正在录的那台输入设备（从后端返回，显示在按钮上）
 
         opt = QHBoxLayout()
         opt.setSpacing(10)
@@ -393,6 +395,10 @@ class Panel(QWidget):
             self.caller.get("/api/devices", "dev", timeout=3.0)
 
     def _poll(self):
+        # 带上自己是谁：后端据此知道窗口还活着（后端重启后它记不住我们的 pid）。
+        # 心跳必须和「界面开着没」无关：收起来的时候也要报，否则后端以为窗口没开，
+        # 每 5 秒再起一个（互斥体挡住，日志一片 another ball is already running）。
+        self.caller.get("/api/win?name=ball&pid=%d" % os.getpid(), "hb", timeout=3.0)
         if not self.isVisible():
             return
         self.caller.get("/api/state", "state", timeout=4.0)
@@ -447,6 +453,11 @@ class Panel(QWidget):
         if tag == "pttstart":
             if not r.get("ok"):
                 self._ptt_abort(str(r.get("err") or "开录失败"))
+            else:
+                nm = str(r.get("dev_name") or "")
+                if nm:
+                    self._ptt_dev = "#%s %s" % (r.get("dev"), nm[:18])
+                    self._ptt_face(True, "● 录音中 0.0 s · %s（松手结束）" % self._ptt_dev)
             return
         if tag == "ptt":
             self._ptt_busy = False
@@ -552,6 +563,7 @@ class Panel(QWidget):
     def _ptt_abort(self, why):
         self._ptt_live = False
         self._ptt_busy = False
+        self._ptt_dev = ""
         self._ptt_t.stop()
         self.btn_ptt.setEnabled(True)
         self._ptt_face(False, "🎙 按住说话（松手出字）")
@@ -570,7 +582,8 @@ class Panel(QWidget):
         if not self._ptt_live:
             return
         d = time.time() - self._ptt_at
-        self._ptt_face(True, "● 录音中 %.1f s（松手结束）" % d)
+        tail = (" · " + self._ptt_dev) if self._ptt_dev else ""
+        self._ptt_face(True, "● 录音中 %.1f s%s（松手结束）" % (d, tail))
         if d >= 30.0:                      # 后端 30 s 也会自动停，这里先收手，界面不卡住
             self.res.setText("到 30 秒上限了，先停在这儿")
             self._ptt_stop()
@@ -620,6 +633,13 @@ def main() -> int:
     ap.add_argument("--x", type=int, default=-1)
     ap.add_argument("--y", type=int, default=-1)
     a, _rest = ap.parse_known_args()
+    # 单实例：后端重启会记不住老窗口的 pid，又起一个；八个球叠在一起互相打架（实测过）。
+    # --shot 是离屏自检，不占窗口，也就不用这条闸。
+    if not a.shot and not childmod.one("ball"):
+        sys.stderr.write("another ball is already running\n")
+        return 0
+    if not a.shot:
+        childmod.write_pid("ball")
     app = QApplication(sys.argv[:1])
     app.setApplicationName("VRDub")
     ball = Ball()
@@ -649,7 +669,10 @@ def main() -> int:
     ball.show()
     if a.open:
         ball.open_panel()
-    return int(app.exec())
+    try:
+        return int(app.exec())
+    finally:
+        childmod.clear_pid("ball")
 
 
 if __name__ == "__main__":

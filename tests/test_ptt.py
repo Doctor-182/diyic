@@ -7,6 +7,9 @@ r"""真值表：悬浮球「长按说话」（api_ptt）。
 
 跑法：python -m tests.test_ptt
 """
+import collections
+import time
+
 import numpy as np
 
 from vrdub import audio
@@ -83,6 +86,8 @@ def build(cfg=None, asr=None, eng="qwen17"):
     a.asr = asr or FakeASR()
     a.chain_a = FakeChainA(eng)
     a.ptt = None
+    a._ui = {}
+    a._win_seen = {}
     import threading
     a._ptt_lk = threading.Lock()
     a._ptt_at = 0.0
@@ -100,9 +105,11 @@ def ok(cond, msg):
 
 
 def main():
-    global _orig
+    global _orig, _orig_name
     _orig = audio.PttRec
+    _orig_name = audio.name_of
     audio.PttRec = FakeRec
+    audio.name_of = lambda kind, idx: "麦克风 (Rapoo Gaming Headset)"
     try:
         print("[1] start：按 mic_dev 开一条独立流，mic_on=False 也不管")
         FakeRec.made = []
@@ -182,8 +189,65 @@ def main():
         a = build()
         r = a.api_ptt({})
         ok(r.get("ok") and r.get("rec") is False and r.get("n") == 0, "空 body 当 status")
+
+        print("[6] 整段静音时说清是哪台设备、以及是不是只有这条路是空的")
+        # 6a：A 链同期有电平（-30 dBFS），而 PTT 这条读到全零 → 问题在这条流，不在设备
+        a = build()
+        a._env_mic = collections.deque([(time.time() - 0.5, -30.0)] * 4)
+        FakeRec.made = []
+        r = a.api_ptt({"action": "start"})
+        ok(r.get("dev_name") == "麦克风 (Rapoo Gaming Headset)", "开录返回里带设备名")
+        FakeRec.made[0].secs = 2.0
+        FakeRec.made[0].rms_db = -92.0
+        r = a.api_ptt({"action": "stop"})
+        ok(not r.get("ok") and "静音" in r.get("err", ""), "静音还是拒")
+        ok(r.get("mic_db") == -30.0, "顺带报出 A 链同期电平（-30）")
+        ok("只有长按说话这条流" in r.get("err", ""), "判成「只有这条路空」")
+        ok("麦克风 (Rapoo" in r.get("err", ""), "文案里点名是哪台设备")
+        # 6b：两路都空 → 判成设备整体没拾音
+        a = build()
+        a._env_mic = collections.deque([(time.time() - 0.5, -78.0)] * 4)
+        FakeRec.made = []
+        a.api_ptt({"action": "start"})
+        FakeRec.made[0].secs = 2.0
+        FakeRec.made[0].rms_db = -95.0
+        r = a.api_ptt({"action": "stop"})
+        ok("设备整体没拾音" in r.get("err", ""), "判成设备整体没拾音")
+        # 6c：没有 A 链电平可参考（闭麦很久）→ 只说静音，不瞎猜
+        a = build()
+        a._env_mic = collections.deque()
+        FakeRec.made = []
+        a.api_ptt({"action": "start"})
+        FakeRec.made[0].secs = 2.0
+        FakeRec.made[0].rms_db = -95.0
+        r = a.api_ptt({"action": "stop"})
+        ok(not r.get("ok") and "静音" in r.get("err", ""), "没参考电平时照样给人话")
+        ok(r.get("mic_db") is None, "mic_db 报 None 而不是假值")
+
+        print("[7] 小窗口报到：后端重启后还认得那个老窗口")
+        a = build()
+        st = a.ui_state("ball")
+        ok(st["alive"] is False and st["pid"] == 0, "没报到也没进程 → not alive")
+        a.note_win("ball", 4321)
+        st = a.ui_state("ball")
+        ok(st["alive"] and st["pid"] == 4321 and st["adopted"], "报到之后算活着（adopted）")
+        a._win_seen["ball"] = (4321, time.time() - 30.0)
+        ok(not a.ui_state("ball")["alive"], "报到过期（30 s 前）就不算了")
+        # 纸片：窗口写的 pid 文件。收起面板时它不轮询，心跳会过期，但纸片还在。
+        import vrdub.child as childmod
+        real = childmod.alive_pid
+        childmod.alive_pid = lambda tag: 777 if tag == "ball" else 0
+        try:
+            st = a.ui_state("ball")
+            ok(st["alive"] and st["adopted"] and st["pid"] == 777 and st["paper"] == 777,
+               "纸片在 → 认这个窗口（adopted）")
+        finally:
+            childmod.alive_pid = real
+        a.note_win("nope", 111)
+        ok("nope" not in a._win_seen, "只认 ball / spkui")
     finally:
         audio.PttRec = _orig
+        audio.name_of = _orig_name
 
     print()
     if BAD:

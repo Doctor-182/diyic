@@ -14,6 +14,7 @@ import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import traceback
 import sys
@@ -114,6 +115,7 @@ class App:
         self.danmaku = None
         self.danmaku_log = None
         self._ui = {}              # {"ball": Popen, "spkui": Popen} 两个小窗口
+        self._win_seen = {}        # {名字: (pid, ts)} 小窗口每次轮询自己报的到
         # 悬浮球「长按说话」：一条独立输入流，按下开、松手停，识别出的字塞回输入框。
         # 它不看 mic_on（CapsLock 闭麦）—— 那正是用户要的：闭麦只挡自动 A 链，手动的照说。
         self.ptt = None
@@ -503,6 +505,26 @@ class App:
     def _env_push(self, kind, db):
         (self._env_mic if kind == "mic" else self._env_loop).append((time.time(), float(db)))
 
+    def _recent_db(self, kind="mic", win=4.0):
+        """最近 win 秒里那一路的音量中位数（dBFS）；没数据返回 None。
+
+        为什么用它：长按说话抓到「整段静音」时，得先分清是「这台设备整体没拾音」
+        还是「只有长按说话这条流没打开」。A 链本来就在记电平（_env_mic），
+        直接读它就行——不额外开任何设备流，也就不会碰到用户担心的设备 bug。
+        """
+        try:
+            q = list(self._env_mic if kind == "mic" else self._env_loop)
+            if not q:
+                return None
+            t1 = time.time()
+            v = [d for t, d in q if t >= t1 - float(win)]
+            if not v:
+                return None
+            v.sort()
+            return round(v[len(v) // 2], 1)
+        except Exception:                               # noqa: BLE001
+            return None
+
     def _out_echo(self, t0, t1):
         """麦克风 vs 我们自己刚放出去的音频：返回 (最大相关, 麦克风均值dB, 输出均值dB)。
 
@@ -763,11 +785,13 @@ class App:
                 elif self.overlay is not None:
                     self.overlay_stop()
                 for nm, key in (("ball", "ball_on"), ("spkui", "spkui_on")):
-                    p = self._ui.get(nm)
+                    st = self.ui_state(nm)
                     if bool(self.cfg.get(key, True)) and self.use_hud:
-                        if p is None or p.poll() is not None:
+                        # alive 里算上了「窗口自己报到」（adopted）：那种窗口不归我们管，
+                        # 但确实活着，不能再起一个（单实例互斥会让新的立刻退出，白起）。
+                        if not st["alive"]:
                             self.ui_start(nm)
-                    elif p is not None and p.poll() is None:
+                    elif st["alive"]:
                         self.ui_stop(nm)
             time.sleep(0.25)
 
@@ -807,12 +831,25 @@ class App:
 
     def ui_stop(self, name):
         p = self._ui.pop(name, None)
+        pid = int(getattr(p, "pid", 0) or 0)
         if p is not None:
             try:
                 p.terminate()
             except Exception:                           # noqa: BLE001
                 pass
             util.log(f"{name} 停", "info", name)
+        else:
+            # 不归我们管的（后端重启前起的那一个）：按它报到的 pid 关掉，
+            # 否则开关关不掉窗口，用户会以为「这个开关没用」。
+            seen = self._win_seen.get(name) or (0, 0.0)
+            spid, ts = int(seen[0] or 0), float(seen[1] or 0.0)
+            if spid and spid != pid and (time.time() - ts) < 6.0:
+                try:
+                    os.kill(spid, signal.SIGTERM)
+                    util.log(f"{name} 停（接管的老窗口 pid={spid}）", "info", name)
+                except Exception as e:                  # noqa: BLE001
+                    util.log(f"{name} 老窗口 pid={spid} 关不掉：{e!r}", "warn", name)
+        self._win_seen.pop(name, None)
         fh = self._ui_log.pop(name, None)
         if fh is not None:
             try:
@@ -820,11 +857,43 @@ class App:
             except Exception:                           # noqa: BLE001
                 pass
 
+    def note_win(self, name, pid):
+        """小窗口轮询时自己报个到：/api/state?win=ball&pid=12345。
+
+        为什么不能只看 Popen：后端重启后 self._ui 是空的，可老窗口还活着（它只是轮询
+        HTTP，端口没变就自己缓过来了）；只看 Popen 会判「没开」再起一个，桌面上就摞出
+        好几个球。反过来，窗口自己报到的 pid 是新鲜的，就用它当真话。
+        """
+        if name not in ("ball", "spkui"):
+            return
+        try:
+            pid = int(pid)
+        except Exception:                               # noqa: BLE001
+            return
+        old = self._win_seen.get(name)
+        self._win_seen[name] = (pid, time.time())
+        if old is None or int(old[0]) != pid:
+            util.log(f"{name} 窗口报到 pid={pid}", "info", name)
+
     def ui_state(self, name):
         p = self._ui.get(name)
+        pid0 = int(getattr(p, "pid", 0) or 0)
+        alive0 = bool(p is not None and p.poll() is None)
+        seen = self._win_seen.get(name) or (0, 0.0)
+        spid, ts = int(seen[0] or 0), float(seen[1] or 0.0)
+        fresh = (time.time() - ts) < 6.0 and spid > 0
+        # 纸片（窗口自己写的 pid 文件）比心跳可靠：收起面板时不轮询也不会误判。
+        paper = 0
+        try:
+            paper = int(childmod.alive_pid(name) or 0)
+        except Exception:                           # noqa: BLE001
+            paper = 0
+        live_pid = pid0 if alive0 else (spid if fresh else (paper or pid0))
         return {"on": bool(self.cfg.get(name + "_on", True)),
-                "pid": int(getattr(p, "pid", 0) or 0),
-                "alive": bool(p is not None and p.poll() is None)}
+                "pid": live_pid,
+                "alive": bool(alive0 or fresh or paper),
+                "adopted": bool(not alive0 and (fresh or paper)),
+                "paper": paper}
 
     # ================================================================ 浮窗
     def hud_start(self):
@@ -1766,15 +1835,18 @@ class App:
                 if rec is not None:
                     return {"ok": True, "already": True, "secs": round(time.time() - self._ptt_at, 2)}
                 dev = int(self.cfg.get("ptt_dev") or 0) or int(self.cfg.get("mic_dev", 23))
+                dname = audio.name_of("in", dev)
                 rec = audio.PttRec(dev, log=util.log)
                 try:
                     rec.start()
                 except Exception as e:                  # noqa: BLE001
-                    return {"ok": False, "err": "麦克风打不开（#%d）：%r" % (dev, e)}
+                    return {"ok": False, "dev": dev, "dev_name": dname,
+                            "err": "打不开这个输入设备（#%d %s）：%s" % (dev, dname[:28], e)}
                 self.ptt = rec
+                self._ptt_name = dname
                 self._ptt_at = time.time()
                 self._ptt_watchdog(rec, float(self.cfg.get("ptt_max", 30.0)))
-                return {"ok": True, "rec": True, "dev": dev}
+                return {"ok": True, "rec": True, "dev": dev, "dev_name": dname}
             if act != "stop":
                 return {"ok": True, "rec": rec is not None,
                         "secs": round(time.time() - self._ptt_at, 2) if rec else 0.0,
@@ -1790,8 +1862,19 @@ class App:
         if secs < float(self.cfg.get("ptt_min", 0.35)):
             return {"ok": False, "err": "太短了（%.2f s）：按住说话、说完再松手" % secs, "secs": round(secs, 2)}
         if rms_db < -50.0:
+            # 分清「设备整体没拾音」和「只有这条流没打开」——只看 A 链已经在记的电平，
+            # 不额外开设备流（用户明确不希望为了诊断去碰设备）。
+            mic_db = self._recent_db("mic")
+            dname = str(getattr(self, "_ptt_name", "") or "")[:28] or ("#%d" % int(rec.idx))
+            extra = ""
+            if mic_db is not None and mic_db > -48.0:
+                extra = ("；但 A 链刚才那一路是 %.0f dBFS，同一个麦克风有声音——"
+                         "说明只有长按说话这条流读到了空数据，把「麦克风」换一个设备再试" % mic_db)
+            elif mic_db is not None:
+                extra = "；A 链那一路同期也是 %.0f dBFS，是设备整体没拾音" % mic_db
             return {"ok": False, "secs": round(secs, 2), "rms_db": round(rms_db, 1),
-                    "err": "这段几乎是静音（%d dBFS）：麦克风被静音了或选错设备了" % int(rms_db)}
+                    "mic_db": mic_db, "dev_name": dname,
+                    "err": "这段几乎是静音（%d dBFS，%s）%s" % (int(rms_db), dname, extra)}
         try:
             import numpy as _np
             x = got.get("pcm")

@@ -830,10 +830,15 @@ class PttRec:
         p = pa_inst()
         d = p.get_device_info_by_index(self.idx)
         self.rate = int(d["defaultSampleRate"]) or 48000
-        self.ch = 1          # 识别只用单声道，多声道 downmix 到内存也是白费
-        self._st = p.open(format=m.paFloat32, channels=self.ch, rate=self.rate,
-                          input=True, input_device_index=self.idx,
-                          frames_per_buffer=self.blocksize)
+        # 通道数必须和 A 链那条流一致（min(2, maxInputChannels)）。
+        # 踩过的坑：这里原来硬写 1，而 A 链开着 2 声道的同一台设备，
+        # 某些 WASAPI 共享模式下 1 声道打开能成功但读出来全是 0，
+        # 表现成「长按说话永远 -140 dBFS / 麦克风被静音了」，而 A 链同一时刻明明是好的。
+        # 多出来的声道在 _loop 里下混成单声道，代价只有一点点内存。
+        self.ch = max(1, min(2, int(d.get("maxInputChannels") or 1)))
+        self._st = _open(p, dict(format=m.paFloat32, channels=self.ch, rate=self.rate,
+                                 input=True, input_device_index=self.idx,
+                                 frames_per_buffer=self.blocksize))
         self._st.start_stream()
         self._run = True
         self._buf = []
@@ -842,7 +847,7 @@ class PttRec:
         self._t0 = time.time()
         self._th = threading.Thread(target=self._loop, name="ptt-rec", daemon=True)
         self._th.start()
-        self.log(f"长按说话：开录 #{self.idx} {str(d.get('name') or '')[:24]} {self.rate}Hz",
+        self.log(f"长按说话：开录 #{self.idx} {str(d.get('name') or '')[:24]} {self.rate}Hz x{self.ch}",
                  "info", "audio")
 
     def _loop(self):

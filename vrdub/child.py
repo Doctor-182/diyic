@@ -74,6 +74,118 @@ def argv(name: str, extra=None) -> list:
     return [python(), script_path(name)] + extra
 
 
+def one(tag: str) -> bool:
+    """同一台机器上只允许一个小窗口活着（ball / spkui 各一个）。
+
+    为什么需要：后端重启时，老窗口其实还活着（它只是轮询 HTTP，端口没变就能自己缓过来），
+    而后端内存里记的 pid 已经丢了，于是又起一个 —— 实测重启八次桌面上摞了八个悬浮球，
+    互相叠加还都以为自己是对的。这里用 Windows 命名互斥体做单实例：
+    第二个进程 CreateMutexW 会拿到 ERROR_ALREADY_EXISTS，直接安静退出。
+    非 Windows 或建不出互斥体时一律放行（宁可多一个窗口，也不要窗口起不来）。
+    """
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+        h = k32.CreateMutexW(None, False, "Local\\VRDub-win-" + str(tag))
+        if not h:
+            return True
+        if ctypes.get_last_error() == 183:      # ERROR_ALREADY_EXISTS
+            return False
+        globals().setdefault("_MUTEX", []).append(h)   # 留着不释放：进程活着锁就在
+        return True
+    except Exception:                           # noqa: BLE001
+        return True
+
+
+def pid_path(tag: str) -> str:
+    return os.path.join(paths.CONFIG_DIR, "win-%s.pid" % str(tag))
+
+
+def write_pid(tag: str) -> None:
+    """窗口起来之后留一张 pid 纸片。
+
+    为什么不能只靠 HTTP 心跳：悬浮球收起来时它根本不轮询 /api/state（那是 300 ms 的重活），
+    于是后端以为它没开、每 5 秒再起一个（互斥体把新的挡住，日志里就是一片
+    "another ball is already running"）。纸片是文件，窗口活着就在，和界面状态无关。
+    """
+    try:
+        os.makedirs(paths.CONFIG_DIR, exist_ok=True)
+        tmp = pid_path(tag) + ".tmp"
+        with open(tmp, "w", encoding="ascii") as fh:
+            fh.write(str(os.getpid()))
+        os.replace(tmp, pid_path(tag))
+    except Exception:                               # noqa: BLE001
+        pass
+
+
+def clear_pid(tag: str) -> None:
+    """正常退出时把自己的纸片撕掉；别人的纸片不许动（互斥体挡住的那些进程）。"""
+    try:
+        with open(pid_path(tag), "r", encoding="ascii") as fh:
+            if fh.read().strip() != str(os.getpid()):
+                return
+        os.remove(pid_path(tag))
+    except Exception:                               # noqa: BLE001
+        pass
+
+
+def _alive(pid: int) -> bool:
+    """那个 pid 现在还在不在。Windows 上不能用 os.kill(pid, 0)——它等价 TerminateProcess。"""
+    pid = int(pid or 0)
+    if pid <= 0:
+        return False
+    if pid == os.getpid():
+        return True
+    if os.name != "nt":
+        try:
+            os.kill(pid, 0)
+            return True
+        except Exception:                           # noqa: BLE001
+            return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.OpenProcess.restype = wintypes.HANDLE
+        k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k32.CloseHandle.argtypes = [wintypes.HANDLE]
+        k32.QueryFullProcessImageNameW.argtypes = [wintypes.HANDLE, wintypes.DWORD,
+                                                   wintypes.LPWSTR, ctypes.POINTER(wintypes.DWORD)]
+        h = k32.OpenProcess(0x1000, False, pid)          # SYNCHRONIZE
+        if not h:
+            return False
+        try:
+            buf = ctypes.create_unicode_buffer(1024)
+            n = wintypes.DWORD(1024)
+            name = ""
+            if k32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)):
+                name = buf.value.lower()
+            # pid 会被复用：只认 python/pythonw/VRDub，别被一个无关进程骗了
+            if name and not (os.path.basename(name).startswith("python")
+                             or "vrdub" in name):
+                return False
+            return True
+        finally:
+            k32.CloseHandle(h)
+    except Exception:                               # noqa: BLE001
+        return False
+
+
+def alive_pid(tag: str) -> int:
+    """窗口留下的纸片 + 进程真的在 → 返回 pid，否则 0。"""
+    try:
+        with open(pid_path(tag), "r", encoding="ascii") as fh:
+            pid = int(fh.read().strip() or 0)
+    except Exception:                               # noqa: BLE001
+        return 0
+    return pid if _alive(pid) else 0
+
+
 def _ensure_streams():
     """windowed 打包后 sys.stdout/stderr 是 None，print 直接 AttributeError，兜成日志文件。"""
     for name in ("stdout", "stderr"):

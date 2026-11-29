@@ -77,6 +77,16 @@ class H(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         try:
             if path == "/api/state":
+                # 小窗口轮询时会带 ?win=ball&pid=1234：它自己报到，后端才知道它活着
+                # （后端重启后内存里的 Popen 是空的，但老窗口还在跑）。
+                if "?" in self.path:
+                    kv = {}
+                    for part in self.path.split("?", 1)[1].split("&"):
+                        if "=" in part:
+                            k, v = part.split("=", 1)
+                            kv[k] = v
+                    if kv.get("win") and kv.get("pid"):
+                        self.app.note_win(kv["win"], kv["pid"])
                 return self._json(self.app.state())
             if path == "/api/devices":
                 return self._json({"ok": True, "devices": self.app.devices()})
@@ -101,6 +111,15 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/spk":
                 return self._json(self.app.api_spk({}))
             if path == "/api/win":
+                # 小窗口心跳：/api/win?name=ball&pid=1234（收起面板时也发，成本比 /api/state 低得多）
+                if "?" in self.path:
+                    kv = {}
+                    for part in self.path.split("?", 1)[1].split("&"):
+                        if "=" in part:
+                            k, v = part.split("=", 1)
+                            kv[k] = v
+                    if kv.get("name") and kv.get("pid"):
+                        self.app.note_win(kv["name"], kv["pid"])
                 return self._json(self.app.api_win({}))
             if path == "/api/ptt":
                 return self._json(self.app.api_ptt({}))
