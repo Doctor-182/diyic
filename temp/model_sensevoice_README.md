@@ -42,9 +42,9 @@ models/
     japan_dict.txt
     config_ch.yaml
     config_ja.yaml
-    fetch_models.py
 ```
 
+TODO：下面这里的精修模型还没有研究
 
 ## 可选：日语精修模型 anime-whisper（GPU）
 
