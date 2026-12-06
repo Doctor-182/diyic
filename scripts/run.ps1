@@ -88,6 +88,7 @@ $env:PYTHONPATH = $root
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUNBUFFERED = '1'
 $env:VRDUB_ROOT = $root
+$env:VRDUB_PARENT_WATCH = '1'
 
 # 已经在跑：只把浏览器指过去，不再启动第二份
 $listening = Get-NetTCPConnection -LocalPort 8899 -State Listen -ErrorAction SilentlyContinue
