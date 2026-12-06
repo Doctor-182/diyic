@@ -141,13 +141,14 @@ if ($args -notcontains 'nobrowser') {
 }
 
 # 看门狗循环：正常退出就结束，非 0 退出等 2 秒重启
+# 浏览器由启动器统一打开；--no-web 防止 vrdub.app 自己再开一次
 $try = 0
 while ($true) {
     $try++
     Write-Log ""
-    Write-Log "启动后端（第 $try 次）：$py -m vrdub.app"
+    Write-Log "启动后端（第 $try 次）：$py -m vrdub.app --no-web"
 
-    & $py -m vrdub.app 2>&1 | ForEach-Object {
+    & $py -m vrdub.app --no-web 2>&1 | ForEach-Object {
         $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
             $_.ToString()
         } else {
