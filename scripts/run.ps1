@@ -72,19 +72,32 @@ function Write-Log {
 
 $logWhere = if ($script:LogEnabled) { $script:LogFile } else { "$script:LogFile（写入失败，仅终端）" }
 
-# Python 解释器：固定使用 conda 环境，和 scripts\_env.bat 保持一致
-$py = 'C:\ProgramData\miniconda3\envs\work-vrc-diyic\python.exe'
-if (-not (Test-Path $py)) {
+# Python interpreter: VRDUB_PY -> python.exe on PATH -> legacy conda env.
+# Kept ASCII-only on purpose: Windows PowerShell 5.1 decodes BOM-less UTF-8 as ANSI,
+# so non-ASCII text in this block would break the quoting on other machines.
+$py = $null
+$cands = @()
+if ($env:VRDUB_PY) { $cands += $env:VRDUB_PY }
+$onPath = (Get-Command python.exe -ErrorAction SilentlyContinue).Source
+if ($onPath -and $onPath -notlike '*WindowsApps*') { $cands += $onPath }
+$cands += 'C:\ProgramData\miniconda3\envs\work-vrc-diyic\python.exe'
+foreach ($c in $cands) {
+    if ($c -and (Test-Path -LiteralPath $c)) { $py = $c; break }
+}
+if (-not $py) {
     Write-Log ""
-    Write-Log "  [x] 没找到 conda 环境的 Python："
-    Write-Log "      $py"
-    Write-Log "      请先创建/修复该 conda 环境，或修改本脚本里的路径。"
+    Write-Log "  [x] No Python interpreter found."
+    Write-Log "      Install Python 3.11+ or set VRDUB_PY to python.exe."
     Write-Log ""
     exit 1
 }
+Write-Log "  - Python: $py"
 
-# 环境变量：依赖只从 conda 的 site-packages 找，PYTHONPATH 只补程序根目录
-$env:PYTHONPATH = $root
+# Dependencies: project root + bundled .pylibs (portable build), then the interpreter's own site-packages
+$pp = @($root)
+$pylibs = Join-Path $root '.pylibs'
+if (Test-Path -LiteralPath $pylibs) { $pp += $pylibs }
+$env:PYTHONPATH = ($pp -join ';')
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUNBUFFERED = '1'
 $env:VRDUB_ROOT = $root

@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-import vrdub.audio.io.io as audio
+import vrdub.audio.io as audio
 from vrdub.app import App
 
 
