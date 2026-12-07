@@ -25,7 +25,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from vrdub.procloop import ProcLoop        # noqa: E402
+from vrdub.audio.io.procloop import ProcLoop        # noqa: E402
 
 # 子进程脚本：先等一下（让父进程把采集跑起来），再播一段正弦
 TONE = r"""
@@ -38,7 +38,7 @@ time.sleep(0.9)
 n = int(sr * dur)
 t = np.arange(n, dtype=np.float64) / sr
 pcm = (gain * np.sin(2.0 * np.pi * freq * t)).astype(np.float32)
-from vrdub import audio
+import vrdub.audio.io.io as audio
 audio.play_pcm(dev, pcm, sr)
 print("CHILD_TONE_DONE", flush=True)
 """

@@ -17,10 +17,16 @@ import wave
 
 import numpy as np
 
-from . import audio, bus as busmod, cfg as cfgmod
-from . import chains, mt as mtmod, net as netmod, tts as ttsmod, util
-from .asr import Transcriber
-from .vad import Segmenter
+from .audio import io as audio
+from . import bus as busmod
+from . import cfg as cfgmod
+from .pipeline import chains
+from .engines import mt as mtmod
+from . import net as netmod
+from .engines.tts import cloud as ttsmod
+from . import util
+from .engines.asr.transcriber import Transcriber
+from .audio.vad import Segmenter
 
 ROOT = cfgmod.ROOT
 OUT = cfgmod.OUT            # 用户目录下的 out（%LOCALAPPDATA%\VRDub\out）

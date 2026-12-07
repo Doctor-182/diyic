@@ -22,27 +22,30 @@ import threading
 import time
 import webbrowser
 
-from . import audio, bus as busmod, chains, metrics
+from .audio import io as audio
+from . import bus as busmod
+from .pipeline import chains
+from . import metrics
 from . import cfg as cfgmod
-from . import mt as mtmod
-from . import persona as personamod
-from . import voices as voicemod
+from .engines import mt as mtmod
+from .pipeline import persona as personamod
+from .engines.tts import voices as voicemod
 from . import net as netmod
-from . import osc as oscmod
-from . import procloop as procloopmod
+from .bridge import osc as oscmod
+from .audio import procloop as procloopmod
 from . import server as srvmod
-from . import tts as ttsmod
-from . import tts_local as ttslocalmod
+from .engines.tts import cloud as ttsmod
+from .engines.tts import local as ttslocalmod
 from . import util
 from . import version
 from . import paths as pathmod
 from . import child as childmod
-from . import asr as asr_mod
-from . import asr_gguf
+from .engines.asr import transcriber as asr_mod
+from .engines.asr import gguf as asr_gguf
 from . import vram as vrammod
-from . import speaker as speakermod
-from .asr import Transcriber
-from .vad import Segmenter
+from .engines import speaker as speakermod
+from .engines.asr.transcriber import Transcriber
+from .audio.vad import Segmenter
 
 ROOT = cfgmod.ROOT
 
@@ -86,6 +89,7 @@ class App:
         self._env_loop = collections.deque(maxlen=600)
         self._proc_th = None
         self._proc_next = 0.0        # 下次尝试连 VRChat 的时间
+        self._cap_fail = {}          # 采集流看门狗的失败计数：kind -> {"n": 次数, "next": 下次重开时刻}
         self.seg_a = None
         self.seg_b = None
         # 分人（说话人分离）：只挂 B 链。模型不在/算失败都不影响字幕，编号只是晚到。
@@ -210,7 +214,7 @@ class App:
             util.log(f"本地识别不可用：{e!r}", "warn", "asr")
 
     def _hotkeys(self):
-        from .hotkey import Hotkeys
+        from .bridge.hotkey import Hotkeys
         hk = Hotkeys(on_mic=lambda on: self.set_mic(on),
                      on_b=lambda: self.api_chains({"in_on": not self.cfg.get("in_on", True)}),
                      on_clear=lambda flag=False: (self.bus.clear() if flag else self.bus.clear()),
@@ -675,6 +679,51 @@ class App:
             self.proc_loop = None
         self._start_proc_loop()
 
+    def _cap_watch(self):
+        """采集流看门狗：回调停了 2 s 以上就是流死了。
+
+        以前没有任何代码在看这件事（|vrdub/audio/io.py| 的 Capture 既不接 finished_callback，
+        也没人读 self._err）：设备被拔、独占被 VRChat 抢走、WASAPI 关流之后，
+        回调彻底不来了，但界面还亮着「麦克风 开」，A/B 链安静得像没人说话，
+        用户只能靠重启进程。现在发现就明确把状态改成关（网页能看见原因），再按
+        3/6/9…30 s 退避自动重开。
+        """
+        now = time.time()
+        for obj, kind, label in ((self.mic_cap, "mic", "麦克风"),
+                                 (self.loop_cap, "loop", "回环")):
+            if obj is None:
+                self._cap_fail.pop(kind, None)
+                continue
+            try:
+                ok = obj.alive(2.0)
+            except Exception:                          # noqa: BLE001
+                ok = True                              # 探测本身出错不当作流死，避免误重开
+            if ok:
+                self._cap_fail.pop(kind, None)
+                continue
+            st = self._cap_fail.get(kind)
+            if st is None:
+                st = self._cap_fail[kind] = {"n": 0, "next": 0.0}
+            if now < float(st.get("next") or 0.0):
+                continue
+            st["n"] += 1
+            wait = min(30.0, 3.0 * st["n"])
+            st["next"] = now + wait
+            frames = int(getattr(obj, "frames", 0) or 0)
+            util.log(f"{label}采集流断了（设备 #{obj.idx}，已收 {frames} 帧，第 {st['n']} 次）"
+                     f"→ 状态改成关，{wait:.0f} 秒后自动重开", "warn", "audio")
+            if kind == "mic":
+                self.bus.set_mic(on=False, dev=obj.idx, reason="采集流断了（设备被拔/独占被抢），正在自动重开")
+                try:
+                    self.start_mic()
+                except Exception as e:                 # noqa: BLE001
+                    util.log(f"麦克风重开失败：{e!r}", "warn", "audio")
+            else:
+                try:
+                    self.start_loop()
+                except Exception as e:                 # noqa: BLE001
+                    util.log(f"回环重开失败：{e!r}", "warn", "audio")
+
     # ---------------------------------------------------------------- 内存看门狗
     # 这台机器只有 16 GB，VRChat + 本地 ASR + OCR + 两个 Qt 子进程一起跑很容易撞顶，
     # 一旦真的分配不出来就是 MemoryError 整个进程消失（网页直接打不开）。
@@ -757,6 +806,10 @@ class App:
                     self._proc_watch()
                 except Exception as e:                  # noqa: BLE001
                     util.log(f"进程回环守护出错：{e!r}", "warn", "audio")
+                try:
+                    self._cap_watch()
+                except Exception as e:                  # noqa: BLE001
+                    util.log(f"采集流守护出错：{e!r}", "warn", "audio")
             if now - last_ping > 5.0:
                 last_ping = now
                 self.hud_send({"op": "ping"})
@@ -1175,7 +1228,7 @@ class App:
         if g and (time.time() - g[0]) < 60.0:
             return g[1]
         try:
-            from . import asr_engines
+            from .engines.asr import registry as asr_engines
             v = asr_engines.probe()
             v = {"cores": v.get("cores"), "ram_gb": round((v.get("ram_total_mb") or 0) / 1024.0, 1),
                  "ram_free_mb": v.get("ram_free_mb"), "vram_free_mb": v.get("vram_free_mb"),
@@ -2290,7 +2343,7 @@ class App:
             self.ocr = None
         if on and self.ocr is None:
             try:
-                from .ocr import OcrChain
+                from .engines.ocr.pipeline import OcrChain
                 self.ocr = OcrChain(self.cfg, on_text=self.ocr_bridge.on_text,
                                     on_clear=self.ocr_bridge.on_clear, log=util.log,
                                     translator=self.mt,
@@ -2319,7 +2372,7 @@ class App:
         if self.ocr is not None:
             return self.ocr
         try:
-            from .ocr import OcrChain
+            from .engines.ocr.pipeline import OcrChain
             self.ocr = OcrChain(self.cfg, on_text=self.ocr_bridge.on_text,
                                 on_clear=self.ocr_bridge.on_clear, log=util.log,
                                 translator=self.mt,
@@ -2391,7 +2444,7 @@ class App:
         return {"ok": True, "ms": round(ms, 1), "lines": len(items), "items": items}
 
     def api_region_pick(self, body):
-        """起选区器（vrdub/region_picker.py），用户拖好按回车后写回 cfg.ocr_region。
+        """起选区器（vrdub/ui/picker.py），用户拖好按回车后写回 cfg.ocr_region。
 
         选区器给的是**逻辑像素**（Qt 坐标系），cfg 里存的是**物理像素**（抓屏坐标系），
         这里按 DPI 缩放换算，否则 150% 缩放下选区会偏到右下角。

@@ -3,7 +3,7 @@
 """hud_feed.py —— 造 30 条假 seg 喂给 hud.py（协议 §4）
 
 用法:
-    python tools/hud_feed.py | python vrdub/hud.py
+    python tools/hud_feed.py | python -m vrdub.ui.hud
     python tools/hud_feed.py --count 30 --hold 12 --ping 3
 
 只往 stdout 写 JSON 行，每行一条协议消息；stderr 打进度。

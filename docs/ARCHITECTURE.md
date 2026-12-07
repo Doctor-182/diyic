@@ -27,21 +27,21 @@
 | `vrdub/app.py` | 总装：设备枚举、apply(cfg)、热键、日志、看门狗、子进程、`/api/*` 转发给 server | 所有跨模块接线都在这；改配置字段要同步 `cfg.DEFAULTS` |
 | `vrdub/server.py` | `http.server.ThreadingHTTPServer` + 路由表 + SSE | 只用标准库；UTF-8 必须显式 |
 | `vrdub/cfg.py` | 默认值、校验、`%LOCALAPPDATA%\VRDub\config\settings.json` 持久化、`PERSIST_SKIP` | **正确性开关不许落盘**（out_on/in_on/echo_guard/门限） |
-| `vrdub/chains.py` | 一条链的全部状态机：断句、投机识别、翻译、排队、TTS、收尾重译、回声/漏音闸 | 最复杂的一块；`e2e_ms`/`open_ms` 语义在这定义 |
-| `vrdub/vad.py` | 48k→16k、10 ms hop、门限迟滞、投机/收尾分段 | 输出**一律 int16 16 kHz** |
-| `vrdub/asr.py` | 本地 SenseVoice（onnx）+ 云端 qwen-audio-asr，hybrid 融合 | `MIN_PEAK`/`MIN_SEC` 挡非语音；400 不算错误 |
-| `vrdub/asr_gguf.py` | GGUF 三档（qwen17 / qwen06 / fun）：transcribe.cpp + CUDA/Vulkan，**一次只驻留一个** | CUDA 靠 `ggml-cuda.dll` 裸名找 `cublas64_12.dll`，**只认 PATH**；换档要释放上一个 |
-| `vrdub/mt.py` | MT：非流式整句 + 流式子句；回声重试、语言闸、强约束重翻、同语言直通 | 目标语不对宁可不出声，别把中文当日语念 |
-| `vrdub/tts.py` | qwen-audio-tts-plus，SSE 收 PCM 24k | 首包 ~750 ms 是 API 地板，与文本长度无关 |
+| `vrdub/pipeline/chains.py` | 一条链的全部状态机：断句、投机识别、翻译、排队、TTS、收尾重译、回声/漏音闸 | 最复杂的一块；`e2e_ms`/`open_ms` 语义在这定义 |
+| `vrdub/audio/vad.py` | 48k→16k、10 ms hop、门限迟滞、投机/收尾分段 | 输出**一律 int16 16 kHz** |
+| `vrdub/engines/asr/transcriber.py` | 本地 SenseVoice（onnx）+ 云端 qwen-audio-asr，hybrid 融合 | `MIN_PEAK`/`MIN_SEC` 挡非语音；400 不算错误 |
+| `vrdub/engines/asr/gguf.py` | GGUF 三档（qwen17 / qwen06 / fun）：transcribe.cpp + CUDA/Vulkan，**一次只驻留一个** | CUDA 靠 `ggml-cuda.dll` 裸名找 `cublas64_12.dll`，**只认 PATH**；换档要释放上一个 |
+| `vrdub/engines/mt.py` | MT：非流式整句 + 流式子句；回声重试、语言闸、强约束重翻、同语言直通 | 目标语不对宁可不出声，别把中文当日语念 |
+| `vrdub/engines/tts/cloud.py` | qwen-audio-tts-plus，SSE 收 PCM 24k | 首包 ~750 ms 是 API 地板，与文本长度无关 |
 | `vrdub/net.py` | 「借出即独占」连接池（每请求一条连接，LIFO，空闲 30 s 换新） | 流式必须独占，否则串包 |
-| `vrdub/audio.py` | Player（主路回调 + 监听常开流）、Capture、Through、resample、电平 | **WASAPI 回调会给 out_data=None**，必须自己返回缓冲（踩过，见注释） |
-| `vrdub/procloop.py` | 进程级回环：只采 VRChat.exe 的声音（纯 ctypes + COM） | 踩坑清单在 `docs/PROCLOOP.md`，改之前必读 |
-| `vrdub/ocr.py` + `_ocr_engine.py` + `_ocr_capture.py` | C 链：抓屏（BitBlt→PIL 兜底）、检测+识别、视觉抄字兜底、单帧/轮询 | 抓屏有两条路；ROI 是**物理像素** |
-| `vrdub/vlocr.py` | 视觉抄字（把裁图直接丢多模态模型） | 只在本地念不出来 / 覆盖不全时用 |
-| `vrdub/hotkey.py` | 热键：RegisterHotKey 优先 + 粘滞位轮询兜底 | 非活动桌面下 GetAsyncKeyState 全 0 |
-| `vrdub/hud.py` / `danmaku.py` / `ocr_overlay.py` / `region_picker.py` | 四个独立 Qt 进程，靠 stdin 行 JSON 驱动 | 都调了 `util.hide_from_capture`，否则会被自己抓屏再 OCR 一遍 |
+| `vrdub/audio/io.py` | Player（主路回调 + 监听常开流）、Capture、Through、resample、电平 | **WASAPI 回调会给 out_data=None**，必须自己返回缓冲（踩过，见注释） |
+| `vrdub/audio/procloop.py` | 进程级回环：只采 VRChat.exe 的声音（纯 ctypes + COM） | 踩坑清单在 `docs/PROCLOOP.md`，改之前必读 |
+| `vrdub/engines/ocr/pipeline.py` + `_ocr_engine.py` + `_ocr_capture.py` | C 链：抓屏（BitBlt→PIL 兜底）、检测+识别、视觉抄字兜底、单帧/轮询 | 抓屏有两条路；ROI 是**物理像素** |
+| `vrdub/engines/ocr/vl.py` | 视觉抄字（把裁图直接丢多模态模型） | 只在本地念不出来 / 覆盖不全时用 |
+| `vrdub/bridge/hotkey.py` | 热键：RegisterHotKey 优先 + 粘滞位轮询兜底 | 非活动桌面下 GetAsyncKeyState 全 0 |
+| `vrdub/ui/hud.py` / `danmaku.py` / `ocr_overlay.py` / `region_picker.py` | 四个独立 Qt 进程，靠 stdin 行 JSON 驱动 | 都调了 `util.hide_from_capture`，否则会被自己抓屏再 OCR 一遍 |
 | `vrdub/bus.py` / `metrics.py` / `util.py` / `persona.py` | 内存总线、延迟统计、工具（文本清洗/语言判定/重采样）、人设卡 | `util.lang_ok` 是所有语言闸的地基；`util.lang_why` 给它的人话原因（漂移守卫用） |
-| `vrdub/voices.py` | 音色克隆：样本转码 → 上传 → 训练轮询 → 本地音色表 | 套餐端点打复刻接口是 404，必须按量 key |
+| `vrdub/engines/tts/voices.py` | 音色克隆：样本转码 → 上传 → 训练轮询 → 本地音色表 | 套餐端点打复刻接口是 404，必须按量 key |
 | `vrdub/paths.py` | 程序目录 vs 用户目录（`%LOCALAPPDATA%\VRDub`）、老配置迁移、`VRDUB_HOME`/`VRDUB_ROOT` 覆盖 | 程序目录可能只读，一切写入走用户目录 |
 | `vrdub/child.py` | 子进程调度：源码态 `pythonw -m`，冻结态 `VRDub.exe --child NAME` | 新增 Qt 子进程必须同时加进 `HIDDEN`，否则打包后 ModuleNotFoundError |
 | `vrdub/version.py` | 版本号/构建时间/是否冻结 | 发版只改这一个文件 |
@@ -83,7 +83,7 @@ hotkey        消息循环 + 20 ms 轮询
    `_coerce` 的类型基准是 `DEFAULTS[k]`，不是当前值：否则 `dev_names` 一旦被旧版存成字符串 `"{'out': ...}"`，就永远判成 str、写 dict 又被打回字符串，自愈不了。
 9. **精修字段独立**：`refine_ms` 是第二遍听的耗时，`engine` 记精修用的引擎（cloud/whisper），**绝不覆盖 `asr_ms`**（快路出字耗时）；文本变了写 `state="refined"` 与 `note="旧字数→新字数字"`。精修只改字幕/译文，不动已排队的 TTS。
    跳过条件：`asr_refine=off`、主引擎本来就是 cloud、音频 <0.9 s（实测云端对「喂」要 9.1–9.5 s）、单飞槽被占。
-10. **引擎不写死在代码里，写进注册表**：`vrdub/asr_engines.py` 的 `SPECS` 每条声明 `langs / size_mb / vram_mb / ram_mb / cpu_min / lat / quality / offline`；`probe()` 读机器条件（显存空闲走 `nvidia-smi`、内存走 `GlobalMemoryStatusEx`、核数 `os.cpu_count`，缓存 30 s）；`pick(lang, prefer)` 先按语种筛、再按装不装得下筛、最后按「实测质量优先、延迟次之」排序。覆盖顺序：`cfg.asr_engine_map[lang]` > `cfg.asr_local_engine` > 自动。
+10. **引擎不写死在代码里，写进注册表**：`vrdub/engines/asr/registry.py` 的 `SPECS` 每条声明 `langs / size_mb / vram_mb / ram_mb / cpu_min / lat / quality / offline`；`probe()` 读机器条件（显存空闲走 `nvidia-smi`、内存走 `GlobalMemoryStatusEx`、核数 `os.cpu_count`，缓存 30 s）；`pick(lang, prefer)` 先按语种筛、再按装不装得下筛、最后按「实测质量优先、延迟次之」排序。覆盖顺序：`cfg.asr_engine_map[lang]` > `cfg.asr_local_engine` > 自动。
     **三条硬约束**：① 注册表模块不 import 任何模型库（没有依赖的机器也能算出该用谁）；② 只有实测过才写 `quality`，没测写 `None`，不许猜；③ 自动选档永远可被手写覆盖，且覆盖失败要说明原因再回落，不许静默改人的决定。
 11. **质量数字必须来自真话**：`out/clips/*.wav` 是 TTS 合成素材，用它比相似度所有引擎都是 1.00（测的是「会不会读清晰合成音」）。真判据只能来自 `cfg.asr_capture=true` 落的 `out/corpus/<日期>/<时间>_<lang>_<chain>.{wav,json}`（真人真麦真房间），用 `tools/asr_ab.py` A/B。任何「准确率提升」的结论如果没有 corpus 数据支撑，只能写成「待验证」。
 

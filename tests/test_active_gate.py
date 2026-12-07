@@ -2,8 +2,8 @@
 r"""占空比闸真值表：咔哒一声不能当一句话送进识别。"""
 import numpy as np
 
-import vrdub.vad as V
-from vrdub.vad import Segmenter
+import vrdub.audio.io.vad as V
+from vrdub.audio.io.vad import Segmenter
 
 
 class C(dict):

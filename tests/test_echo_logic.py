@@ -2,7 +2,9 @@
 """回声判定真值表：只测 _is_echo 的决策分支（不碰声卡）。"""
 import sys, time
 sys.path.insert(0, '.')
-from vrdub import chains, cfg as cfgmod, util
+import vrdub.pipeline.chains as chains
+from vrdub import cfg as cfgmod
+from vrdub import util
 
 c = cfgmod.Cfg()
 c.update({"echo_guard": True, "dst_lang": "ja"})
@@ -25,12 +27,14 @@ def call(corr, gap, text="这一句是复述的话", src_key="mic"):
     return chains.StreamChain._is_echo(f, text, {"t0": time.time() - 2}, time.time(), b"x")
 
 
+# gap = 播放参考能量 − 麦克风能量（正数＝放出去的声音比麦里的大，这才是漏音的常态）
+# 电学回环等电平约 0 dB，扬声器漏音 +10…+40 dB，我说话压过漏音时才是负数
 cases = [
-    ("纯回声（电学回路实测）", 0.98, -12.0, True),
-    ("真实漏音（估计）", 0.45, -20.0, True),
-    ("我一开口压过漏音", 0.30, 9.0, False),
-    ("复述同一句（无漏音）", 0.02, -3.0, False),
-    ("边缘 0.10", 0.10, -8.0, False),
+    ("纯回声（电学回路实测）", 0.98, 0.0, True),
+    ("真实漏音（估计）", 0.45, 20.0, True),
+    ("我压过漏音（我在说话）", 0.30, -9.0, False),
+    ("复述同一句（无漏音）", 0.02, -6.0, False),
+    ("相关不够（边缘 0.10）", 0.10, 8.0, False),
 ]
 ok = True
 for name, corr, gap, want in cases:

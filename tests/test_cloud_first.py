@@ -12,17 +12,17 @@
 """
 import sys, time
 sys.path.insert(0, ".")
-from vrdub.chains import StreamChain as Chain
+from vrdub.pipeline.chains import StreamChain as Chain
 
 
 class FakeASR:
     def __init__(self, d_local=0.12, d_cloud=0.4, cloud=None):
         self.dl, self.dc = d_local, d_cloud
         self.cloud = cloud or {}          # audio → (延迟, 文本)
-    def transcribe_fast(self, audio, lang, e="hybrid"):
+    def transcribe_fast(self, audio, lang, e="hybrid", **kw):
         time.sleep(self.dl)
         return "本地识别的话", "local", None
-    def transcribe_cloud(self, audio, lang):
+    def transcribe_cloud(self, audio, lang, **kw):
         c = self.cloud.get(audio)
         if c is None:
             time.sleep(self.dc)

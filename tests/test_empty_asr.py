@@ -15,7 +15,7 @@ import queue
 import sys
 
 sys.path.insert(0, ".")
-from vrdub.chains import StreamChain as Chain     # noqa: E402
+from vrdub.pipeline.chains import StreamChain as Chain     # noqa: E402
 
 
 class FakeASR:
@@ -26,7 +26,7 @@ class FakeASR:
         self.cloud_ms, self.local_ms = cloud_ms, local_ms
         self.calls = []
 
-    def transcribe_fast(self, pcm, lang="auto", e=None):
+    def transcribe_fast(self, pcm, lang="auto", e=None, **kw):
         self.calls.append(e)
         if e in ("local",):
             return self.local_text, "local", self.local_ms

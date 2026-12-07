@@ -111,14 +111,13 @@
           </div>
           <div class="clang">
             <span class="elab">识别</span>
-            <select data-cfg="asr_engine_a" title="A 链识别引擎：本地优先=低延迟 60-150ms；云端=更准但慢 1-3s；qwen/fun=GGUF 档（transcribe.cpp，显卡算，换档会先卸旧模型）">
-              <option value="hybrid">本地优先（低延迟）</option>
-              <option value="cloud">云端（更准）</option>
-              <option value="local">纯本地（离线）</option>
-              <option value="sv">SenseVoice（本地·0 显存）</option>
-              <option value="qwen17">Qwen3-1.7B（GGUF·显卡）</option>
-              <option value="qwen06">Qwen3-0.6B（GGUF·轻）</option>
-              <option value="fun">Fun-ASR-Nano（GGUF）</option>
+            <select data-cfg="asr_engine_a" title="A 链识别引擎（我说的话）。本地＝跑在这台机器 CPU 上的 SenseVoice，0.08-0.35 s、不占显存；云端＝qwen-audio-3.0-asr-flash，准一些但抖动 0.34-13 s。「本地先出 + 云端校正」是两条路同时跑：本地先出字、云端预算内回来才替换，所以延迟看本地、文本看运气；「只走本地」和「只走本地 SenseVoice」的差别是前者按语种/显存自动挑（日语可能挑 whisper），后者钉死 SenseVoice">
+              <option value="hybrid">本地先出 + 云端校正（推荐）</option>
+              <option value="cloud">只走云端（准，0.34-13 s）</option>
+              <option value="local">只走本地（自动挑模型）</option>
+              <option value="sv">只走本地 SenseVoice（0 显存）</option>
+              <option value="qwen17">本地 Qwen3-1.7B（GGUF·占显存）</option>
+              <option value="qwen06">本地 Qwen3-0.6B（GGUF·轻）</option>
             </select>
           </div>
           <div class="clang">
@@ -145,14 +144,13 @@
           </div>
           <div class="clang">
             <span class="elab">识别</span>
-            <select data-cfg="asr_engine_b" title="B 链识别引擎：本地优先=143-351 ms 先出字幕（推荐），云端=准但抖动 0.3-13 s；sv=只用 SenseVoice（0 显存）；qwen17=真语料最准（自带标点与语种判定，显存 1.4 GB+0.4 运行库）。装不下的档会被拒绝并说明原因，不会把旧的先卸掉">
-              <option value="cloud">云端（更准，抖动大）</option>
-              <option value="hybrid">本地优先（低延迟，推荐）</option>
-              <option value="local">纯本地（离线）</option>
-              <option value="sv">SenseVoice（本地·0 显存）</option>
-              <option value="qwen17">Qwen3-1.7B（GGUF·显卡）</option>
-              <option value="qwen06">Qwen3-0.6B（GGUF·轻）</option>
-              <option value="fun">Fun-ASR-Nano（GGUF）</option>
+            <select data-cfg="asr_engine_b" title="B 链识别引擎（对方说的话）。日语实测：本地 SenseVoice 143-351 ms（与云端文本相似度 1.00），云端同一批 0.34-13.2 s，所以默认本地先出，字幕别等云端；想更准就把精修（右边那个下拉）挂上，它异步改字幕、不占延迟。qwen17 在真语料上最准（自带标点与语种判定，显存 1.4 GB+0.4 运行库）；装不下的档会被拒绝并说明原因，不会把在用的旧模型先卸掉">
+              <option value="cloud">只走云端（更准，0.34-13 s）</option>
+              <option value="hybrid">本地先出 + 云端校正（推荐）</option>
+              <option value="local">只走本地（自动挑模型）</option>
+              <option value="sv">只走本地 SenseVoice（0 显存）</option>
+              <option value="qwen17">本地 Qwen3-1.7B（GGUF·占显存）</option>
+              <option value="qwen06">本地 Qwen3-0.6B（GGUF·轻）</option>
             </select>
             <select data-cfg="asr_refine" title="定稿精修（只改字幕，不影响出声）：云端最准（相似度 1.000，异步 1-5 s）；本地 anime-whisper 在显卡上 0.35 s，离线也能用，但会写错同音汉字（0.968）">
               <option value="auto">精修：云端优先（推荐）</option>
@@ -442,14 +440,13 @@
             </select>
           </div>
           <div class="field"><label>识别方式（两条链一起改）</label>
-            <select data-cfg="asr_engine">
-              <option value="hybrid">本地 + 云端校正</option>
-              <option value="local">只用本地</option>
-              <option value="cloud">只用云端</option>
-              <option value="sv">SenseVoice（本地·0 显存）</option>
-              <option value="qwen17">Qwen3-1.7B（GGUF·显卡）</option>
-              <option value="qwen06">Qwen3-0.6B（GGUF·轻）</option>
-              <option value="fun">Fun-ASR-Nano（GGUF）</option>
+            <select data-cfg="asr_engine" title="前面两张卡片各自的下拉才是常用的（A 链、B 链可以不同引擎）；这一项是兜底：改它会把两条链一起改">
+              <option value="hybrid">本地先出 + 云端校正</option>
+              <option value="local">只走本地（自动挑模型）</option>
+              <option value="cloud">只走云端</option>
+              <option value="sv">只走本地 SenseVoice（0 显存）</option>
+              <option value="qwen17">本地 Qwen3-1.7B（GGUF·占显存）</option>
+              <option value="qwen06">本地 Qwen3-0.6B（GGUF·轻）</option>
             </select>
           </div>
         </div>

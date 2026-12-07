@@ -19,18 +19,19 @@ import importlib
 import os
 import sys
 
-from . import paths, version
+from . import paths
+from . import version
 
 CREATE_NO_WINDOW = 0x08000000
 
 # 名字 -> 模块名（导入后调 _RUNNERS 里对应入口）
 CHILDREN = {
-    "hud": "vrdub.hud",
-    "danmaku": "vrdub.danmaku",
-    "ocr_overlay": "vrdub.ocr_overlay",
-    "region_picker": "vrdub.region_picker",
-    "ball": "vrdub.ball",          # 桌面悬浮球：点开改 A 链语言/设备、打一句中文发聊天框
-    "spkui": "vrdub.spkui",        # 说话人名单：改名字、删人、全清、门限
+    "hud": "vrdub.ui.hud",
+    "danmaku": "vrdub.ui.danmaku",
+    "ocr_overlay": "vrdub.ui.overlay",
+    "region_picker": "vrdub.ui.picker",
+    "ball": "vrdub.ui.ball",       # 桌面悬浮球：点开改 A 链语言/设备、打一句中文发聊天框
+    "spkui": "vrdub.ui.spkui",     # 说话人名单：改名字、删人、全清、门限
 }
 
 _RUNNERS = {
@@ -44,7 +45,18 @@ _RUNNERS = {
 
 
 def script_path(name: str) -> str:
-    return os.path.join(paths.ROOT, "vrdub", name + ".py")
+    """子程序源文件路径（冻结后为空串）。按模块名反查，模块搬进子包也不用改这里。"""
+    mod = CHILDREN.get(name)
+    if not mod:
+        return ""
+    try:
+        import importlib.util
+        spec = importlib.util.find_spec(mod)
+    except Exception:                           # noqa: BLE001
+        return ""
+    if spec is None or not spec.origin:
+        return ""
+    return spec.origin
 
 
 def python() -> str:
@@ -71,7 +83,9 @@ def argv(name: str, extra=None) -> list:
     extra = [str(x) for x in (extra or [])]
     if version.frozen():
         return [sys.executable, "--child", name] + extra
-    return [python(), script_path(name)] + extra
+    # 源码模式用 -m 起子模块：包上下文由解释器给，子程序里不用再手写 __package__，模块搬家也不会失效。
+    # 调用方必须给 cwd=paths.ROOT，否则 -m 找不到 vrdub 包（app.py / overlay.py 里都传了）。
+    return [python(), "-m", CHILDREN[name]] + extra
 
 
 def one(tag: str) -> bool:

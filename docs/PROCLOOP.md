@@ -6,9 +6,9 @@
 ## 原理
 `ActivateAudioInterfaceAsync(VAD\Process_Loopback, IID_IAudioClient, params)` → 回调里 `GetActivateResult` 拿 `IAudioClient`；`params` 是 PROPVARIANT(VT_BLOB=65)，内层 `AUDIOCLIENT_ACTIVATION_PARAMS{ActivationType=1, ProcessLoopbackMode=0(INCLUDE_PROCESS_TREE), TargetProcessId}`。之后按普通 loopback 用法：`Initialize(SHARED, LOOPBACK|EVENTCALLBACK|AUTOCONVERTPCM|SRC_DEFAULT_QUALITY, 20ms)` → `SetEventHandle` → `GetService(IAudioCaptureClient)` → `Start`，事件驱动 `GetBuffer/ReleaseBuffer`。AUTOCONVERTPCM 让引擎把目标进程的任意格式转成我们要的 float32 48k stereo，所以不必跟它的 mix format 死磕。
 
-## 接口（vrdub/procloop.py，纯 ctypes，无第三方依赖）
+## 接口（vrdub/audio/procloop.py，纯 ctypes，无第三方依赖）
 ```python
-from vrdub.procloop import ProcLoop, find_pid, list_pids
+from vrdub.audio.io.procloop import ProcLoop, find_pid, list_pids
 pl = ProcLoop(pid=None, name="VRChat.exe", on_pcm=cb, rate=48000, channels=2, log=util.log, mono=True)
 pl.start()            # 找不到进程 / 任何一步失败 -> RuntimeError("进程回环开不了：0x........ 含义")
 pl.pid                # 实际采的 PID

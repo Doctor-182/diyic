@@ -39,8 +39,9 @@ vrdub = "vrdub.app:main"
 [project.urls]
 Documentation = "https://github.com/your-name/vrdub"
 
-[tool.setuptools]
-packages = ["vrdub"]
+[tool.setuptools.packages.find]
+# 模块按职责分了子包（audio / engines / pipeline / ui / bridge），这里用 find 一把全包进来
+include = ["vrdub*"]
 
 [tool.setuptools.package-data]
 vrdub = ["web/*", "web/**/*"]

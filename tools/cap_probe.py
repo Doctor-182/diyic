@@ -1,7 +1,8 @@
 import sys, traceback, time
 sys.path.insert(0,"D:/vrc无言势")
 import numpy as np
-from vrdub import audio, cfg as cm
+import vrdub.audio.io.io as audio
+from vrdub import cfg as cm
 c=cm.Cfg()
 print("devs:", {k:[ (d["i"],d["name"][:28],d["ch"]) for d in v] for k,v in audio.list_devices().items()})
 def trycap(idx):

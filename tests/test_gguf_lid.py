@@ -20,8 +20,10 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import asr as asrmod, cfg as cfgmod, util as utilmod
-from vrdub.asr import Transcriber
+import vrdub.engines.asr.transcriber as asrmod
+from vrdub import cfg as cfgmod
+from vrdub import util as utilmod
+from vrdub.engines.asr.transcriber import Transcriber
 
 CALLS = []
 STATE = {"lid": "", "boom": None, "texts": {}}

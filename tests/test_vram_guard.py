@@ -23,8 +23,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(
 
 import numpy as np
 
-from vrdub import asr_gguf, cfg as cfgmod, util as utilmod
-from vrdub.asr import Transcriber
+import vrdub.engines.asr.gguf as asr_gguf
+from vrdub import cfg as cfgmod
+from vrdub import util as utilmod
+from vrdub.engines.asr.transcriber import Transcriber
 
 HERE = os.path.abspath(__file__)
 LOADS = []

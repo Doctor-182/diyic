@@ -20,9 +20,11 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import asr_gguf, cfg as cfgmod, util as utilmod
-from vrdub.asr import Transcriber
-from vrdub.chains import StreamChain as Chain
+import vrdub.engines.asr.gguf as asr_gguf
+from vrdub import cfg as cfgmod
+from vrdub import util as utilmod
+from vrdub.engines.asr.transcriber import Transcriber
+from vrdub.pipeline.chains import StreamChain as Chain
 
 HERE = os.path.abspath(__file__)
 
@@ -168,7 +170,7 @@ class SpyASR:
         self.txt = txt
         self.calls = []
 
-    def transcribe_fast(self, audio, lang="auto", e=None):
+    def transcribe_fast(self, audio, lang="auto", e=None, **kw):
         self.calls.append(e)
         return self.txt, str(e), 120.0
 

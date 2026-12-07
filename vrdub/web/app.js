@@ -192,6 +192,30 @@
     });
   }
 
+  /* 写接口专用：失败一定 reject，让调用处回滚。
+     以前写接口和读接口共用 apiPost（失败只 return null），调用处拿不到错误，
+     界面照样把开关显示成新状态 —— 就是「后端掉线了但页面显示成开」（P0-5）。 */
+  function apiPostStrict(path, body) {
+    if (st.demo) {
+      log("info", "离线预览：未发送 " + path + " " + JSON.stringify(body || {}));
+      return Promise.resolve(null);
+    }
+    return postJson(path, body).then(function (j) {
+      if (!j) throw new Error("后端回了空响应");
+      if (j.ok === false) {
+        var err = new Error(j.err || "后端拒绝");
+        err.body = j;                       // 带上后端说明，方便调用处回滚/解释
+        throw err;
+      }
+      return j;
+    });
+  }
+
+  /* 写失败后从 /api/state 重新对齐一次：后端才是真值，界面按它重画 */
+  function resyncState() {
+    apiGet("/api/state").then(function (s) { if (s) applyState(s); });
+  }
+
   /* ------------------------------ 参数表 ------------------------------ */
   var MAIN_PARAMS = [
     { k: "mic_db",      label: "麦克风门限",    min: -70, max: -10, step: 0.5,  unit: "dBFS", dec: 1 },
@@ -551,18 +575,25 @@
   }
 
   /* ------------------------------ 三链卡片 ------------------------------ */
+  /* 卡片右上角那行小字：这一句实际用的是哪条路（和下拉里的措辞保持一致）。
+     说清楚「本地先出」是本地的字先上屏、云端回来才替换，别让人以为本地=低质量兜底。 */
   function engineText(chain, seg) {
     if (chain === "C") return "屏幕识别";
     var e = seg && seg.engine ? String(seg.engine) : "";
     if (e) {
-      if (/whisper/.test(e)) return "本地+精修";
-      if (/local/.test(e) && /cloud/.test(e)) return "本地+云端";
+      if (/whisper/.test(e)) return "本地 whisper";
+      if (/gguf|qwen|fun/i.test(e)) return "本地 GGUF";
+      if (/local/.test(e) && /cloud/.test(e)) return "本地先出 + 云端校正";
       if (/cloud/.test(e)) return "云端";
-      if (/local/.test(e)) return "本地";
+      if (/local|sv|sensevoice/i.test(e)) return "本地";
       return e;
     }
-    var c = st.cfg.asr_engine || "hybrid";
-    return c === "cloud" ? "云端" : (c === "local" ? "本地" : "本地+云端");
+    var c = (chain === "A" ? st.cfg.asr_engine_a : st.cfg.asr_engine_b) || st.cfg.asr_engine || "hybrid";
+    if (c === "cloud") return "云端";
+    if (c === "local") return "本地（自动挑）";
+    if (c === "sv") return "本地 SenseVoice";
+    if (c === "qwen17" || c === "qwen06" || c === "fun") return "本地 GGUF";
+    return "本地先出 + 云端校正";
   }
 
   function setChainLive(chain, seg) {
@@ -1554,6 +1585,7 @@
   }
 
   function sendCfg(k, v) {
+    var prev = st.cfg[k];
     st.cfg[k] = v;
     if (st.demo) {
       log("info", "离线预览：设置 " + k + " = " + JSON.stringify(v));
@@ -1562,15 +1594,16 @@
     }
     var body = {};
     body[k] = v;
-    apiPost("/api/cfg", body).then(function (j) {
-      if (j && j.ok === false) {
-        // 后端拒绝（典型：显存装不下这个档）。回滚控件，把原因原样打给人看。
-        if (j.cfg) { st.cfg = Object.assign({}, st.cfg, j.cfg); syncControls(); }
-        log("err", "没改成 " + k + "：" + (j.err || "后端拒绝"));
-        return;
-      }
+    apiPostStrict("/api/cfg", body).then(function (j) {
       if (j && j.cfg) { st.cfg = Object.assign({}, st.cfg, j.cfg); syncControls(); }
       log("info", "设置 " + k + " = " + JSON.stringify(v));
+    }).catch(function (e) {
+      // 没改成：先把本地改的值退回去（控件立刻回到原位），再拉一次后端真值
+      st.cfg[k] = prev;
+      if (e.body && e.body.cfg) st.cfg = Object.assign({}, st.cfg, e.body.cfg);
+      syncControls();
+      resyncState();
+      log("err", "没改成 " + k + "：" + e.message);
     });
   }
 
@@ -1578,10 +1611,17 @@
     var body = { out_on: !!st.cfg.out_on, in_on: !!st.cfg.in_on, ocr_on: !!st.cfg.ocr_on,
                  asr_on: st.cfg.asr_on !== false, mt_on: st.cfg.mt_on !== false };
     if (st.demo) { log("info", "离线预览：链路 " + JSON.stringify(body)); return; }
-    apiPost("/api/chains", body).then(function (j) {
+    apiPostStrict("/api/chains", body).then(function (j) {
       if (j && j.cfg) st.cfg = Object.assign({}, st.cfg, j.cfg);
       syncControls();
+      renderMaster();
       log("info", "链路 A " + (body.out_on ? "开" : "关") + " / B " + (body.in_on ? "开" : "关") + " / C " + (body.ocr_on ? "开" : "关"));
+    }).catch(function (e) {
+      // 开关没送到：按钮按后端真值重画，别让人以为已经在转译了
+      syncControls();
+      renderMaster();
+      resyncState();
+      log("err", "链路开关没生效（A " + (body.out_on ? "开" : "关") + " / B " + (body.in_on ? "开" : "关") + " / C " + (body.ocr_on ? "开" : "关") + "）：" + e.message);
     });
   }
 
@@ -1592,11 +1632,20 @@
       log("info", "离线预览：麦克风 " + (want ? "开" : "闭"));
       return;
     }
-    apiPost("/api/mic", { on: want }).then(function (j) {
-      if (j && j.mic_on !== undefined) { st.micOn = !!j.mic_on; st.cfg.mic_on = st.micOn; }
-      else { st.micOn = want; st.cfg.mic_on = want; }
+    var prev = st.micOn;
+    apiPostStrict("/api/mic", { on: want }).then(function (j) {
+      // 以后端回报为准（它可能拒绝：设备被独占、流打不开）
+      st.micOn = (j && j.mic_on !== undefined) ? !!j.mic_on : want;
+      st.cfg.mic_on = st.micOn;
       renderMic();
-      log("info", "麦克风 → " + (st.micOn ? "开" : "闭"));
+      if (j && j.reason) log("err", "麦克风没打开：" + j.reason);
+      else log("info", "麦克风 → " + (st.micOn ? "开" : "闭"));
+    }).catch(function (e) {
+      st.micOn = prev;
+      st.cfg.mic_on = prev;
+      renderMic();
+      log("err", "麦克风没切成" + (want ? "开" : "闭") + "（后端没应答，状态保持原样）：" + e.message);
+      resyncState();
     });
   }
 

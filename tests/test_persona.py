@@ -10,9 +10,9 @@ r"""人设卡真值表（离线）。
 import sys
 
 sys.path.insert(0, ".")
-from vrdub import cfg as C          # noqa: E402
-from vrdub import persona as P      # noqa: E402
-from vrdub.chains import StreamChain as Chain   # noqa: E402
+from vrdub import cfg as C  # noqa: E402
+import vrdub.pipeline.persona as P  # noqa: E402
+from vrdub.pipeline.chains import StreamChain as Chain   # noqa: E402
 
 ok = True
 

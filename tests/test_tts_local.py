@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""离线验证本地 TTS 档（vrdub/tts_local.py + vrdub/tts.py 的分流）。
+r"""离线验证本地 TTS 档（vrdub/engines/tts/local.py + vrdub/engines/tts/cloud.py 的分流）。
 
 不碰显卡、不载模型、不花钱：subprocess.run / vram / 路径全换成假的。
 
@@ -25,8 +25,8 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import tts as ttsmod
-from vrdub import tts_local as tl
+import vrdub.engines.tts.cloud as ttsmod
+import vrdub.engines.tts.local as tl
 
 RES = []
 TMP = tempfile.mkdtemp(prefix="vrdub-tl-test-")

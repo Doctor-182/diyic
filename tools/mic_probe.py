@@ -1,7 +1,7 @@
 import json, sys, time, threading, urllib.request
 sys.path.insert(0,"D:/vrc无言势")
 import numpy as np
-from vrdub import audio
+import vrdub.audio.io.io as audio
 def get(p):
     with urllib.request.urlopen("http://127.0.0.1:8899"+p, timeout=10) as r: return json.loads(r.read().decode())
 def post(p,b):

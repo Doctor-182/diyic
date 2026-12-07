@@ -15,7 +15,7 @@ import wave
 import numpy as np
 
 sys.path.insert(0, ".")
-from vrdub import voices as V      # noqa: E402
+import vrdub.engines.tts.voices as V  # noqa: E402
 
 ok = True
 

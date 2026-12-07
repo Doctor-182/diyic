@@ -22,8 +22,9 @@ import types
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import asr_gguf, util as utilmod
-from vrdub.asr import Transcriber
+import vrdub.engines.asr.gguf as asr_gguf
+from vrdub import util as utilmod
+from vrdub.engines.asr.transcriber import Transcriber
 
 LOGS = []
 ok = True

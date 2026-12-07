@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from vrdub import audio
+import vrdub.audio.io.io as audio
 from vrdub.app import App
 
 
@@ -29,7 +29,7 @@ class FakeASR:
         self.ms = ms
         self.fail = fail
 
-    def transcribe_fast(self, pcm16, lang="auto", e=None):
+    def transcribe_fast(self, pcm16, lang="auto", e=None, **kw):
         dt = getattr(pcm16, "dtype", None)
         self.calls.append({"n": len(pcm16), "lang": lang, "e": e,
                            "dtype": None if dt is None else str(dt)})

@@ -19,11 +19,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 
 from vrdub import util
-from vrdub import corpus
-from vrdub import asr_engines
+import vrdub.pipeline.corpus as corpus
+import vrdub.engines.asr.registry as asr_engines
 from vrdub import cfg as cfgmod
 from vrdub import net as netmod
-from vrdub.asr import Transcriber
+from vrdub.engines.asr.transcriber import Transcriber
 
 
 def load_wav(path):

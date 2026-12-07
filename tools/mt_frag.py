@@ -1,6 +1,8 @@
 import sys
 sys.path.insert(0,"D:/vrc无言势")
-from vrdub import cfg as cm, mt, net
+from vrdub import cfg as cm
+import vrdub.engines.mt as mt
+from vrdub import net
 c=cm.Cfg(); n=net.Net("ali",c.host,c.key,slots=4)
 t=mt.Translator(c,n)
 cases=[("変えてみたんだ","そっちは聞こえてるマイクの位置を変えてみたんだ","ja","zh"),

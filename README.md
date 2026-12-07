@@ -146,7 +146,7 @@ docs/             架构、协议、部署、UI、选型与路线图
 
 1. **克隆音色不用退化成一次性进程**：`llama-server` 的启动参数确实没有 `--tts-speaker-file`，但 `POST /tts` 支持按请求传 `speaker_ref_b64` + `speaker_ref_text`（本机构建 build 12835 实测）。所以默认路线是**常驻服务**（`tts_local_server=true`，端口 9933）：模型只载入一次，之后每句 1.15–3.43 s。
 2. `llama-tts.exe` CLI 留作兜底：常驻服务起不来才会用，**每句一个新进程**，光载入约 4.6 s（冷读盘 28–34 s）。切引擎/关开关/退出时会把它收掉（后端重启后成了孤儿也能按端口找回来收掉）。
-3. 默认参数是陷阱：`-c 0` 时 vocoder 一项要 8.8 s（整句 59 s）。精简档写死在 `vrdub/tts_local.py` 的 `build_cmd()` / `server_args()` 里，别在别处再拼一遍。
+3. 默认参数是陷阱：`-c 0` 时 vocoder 一项要 8.8 s（整句 59 s）。精简档写死在 `vrdub/engines/tts/local.py` 的 `build_cmd()` / `server_args()` 里，别在别处再拼一遍。
 4. **流式分块会劈开一个采样**（踩过，已修）：`/tts` 的 pcm16 是 HTTP 分块回来的，块长可能是奇数，`np.frombuffer(int16)` 当场 `ValueError('buffer size must be a multiple of element size')` —— A 链整句不出声、记一条「合成失败」。现在两头都焊死：`tts_local._even_pieces()` 在源头按采样边界切，`util.pcm16_to_float()` 对奇数长度丢掉最后半个采样。**这不是精简参数的锅**：`-c 1024 / -ub 128` 下服务端日志 `truncated = 1` 一次都没出现。
 5. **参考音频的 codes 这条构建用不上**：每句服务端都打 `no reference codes (mmproj without reference encoder, or clip too long), cloning from the speaker embedding only` —— 和参考长度无关（1.8 s 到 15 s 都打），是这份 mmproj 没有 reference encoder。所以克隆走的是「说话人向量」路线：参考只决定音色中心。实测（对留出片段的余弦）1.8 s→0.685 / 2.0 s→0.701 / 4.2 s→0.719 / 6.25 s→0.725 / 15 s→0.813，**加长参考收益很小，现在这条 6.25 s 够用**。
 6. **速度对 GPU 争用极敏感**：同一句 3.5 s 音频，GPU 闲时 1.85 s（0.4×），VRChat 在世界里、GPU 占用 73% 时 4.9–5.2 s（约 1.3×）——显存够也不等于快。控制台状态行会在 GPU 占用 ≥25% 时直接写「GPU 正忙（N%）：本地合成会慢 2–3 倍，云端那档反而更快」。要实时对话还是走云端，本地档留给「离线 / 不想把声音传出去」。
@@ -200,7 +200,7 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 
 `qwen17` 在 10 段唱段里有 **6 段直接写成英文或罗马字**：`Don't let them get you.` / `I finally found you, and I'm here now.` / `Muli tai, kikomeru.` / `But you.` / `The world will it ever reach?`，还有 1 段解码自重复（828 ms 整段丢）。**字幕里蹦英文、再被翻译成英文腔中文，比「听不清」更糟**，所以加了守卫：
 
-> **语种漂移守卫**（`vrdub/asr.py`）：GGUF 档出字后先过 `util.lang_ok()`（ja 要假名 ≥15%、zh 要汉字 ≥45% 且假名 ≤10% 且拉丁 ≤55%），不对就用 SenseVoice 重听；重听结果语种正确就换掉，engine 记 `local(漂移)`；本地也漂就保留原结果，**绝不变成空字幕**。判据在 194 段极端素材上拦下 **107/117 段坏输出、误杀 0 段**（见下一节）。真值表 `tests/test_drift_guard.py`（7 组 18 项）。
+> **语种漂移守卫**（`vrdub/engines/asr/transcriber.py`）：GGUF 档出字后先过 `util.lang_ok()`（ja 要假名 ≥15%、zh 要汉字 ≥45% 且假名 ≤10% 且拉丁 ≤55%），不对就用 SenseVoice 重听；重听结果语种正确就换掉，engine 记 `local(漂移)`；本地也漂就保留原结果，**绝不变成空字幕**。判据在 194 段极端素材上拦下 **107/117 段坏输出、误杀 0 段**（见下一节）。真值表 `tests/test_drift_guard.py`（7 组 18 项）。
 
 另外 Fun 会把 `/sil` 当正文吐出来（`012032` → 整段只有 `/sil`），`asr_gguf.tidy()` 现在清掉这类标记，`silly`、`すし` 不误伤。
 
@@ -263,7 +263,7 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 
 Qwen3-ASR 的输出协议是「先写一句 `language Japanese<asr_text>` 再写正文」——语种判定是它自回归的**第一个产物**，没有概率、不许反悔。所以我们钉一个提示，等于替它做了这个决定；钉错整句就换语种。411 段真实社交语料里：日语 343、中文 53、英语 **1**、其它 10、空 4 —— 主矛盾从来不是 ja vs en，而是 **ja vs zh**：钉 ja 时中文段会被**整句翻成日语**（`这里有别人的声音…` → `ここに別の人たちの声が聞こえます。`），中文段 CER 50.0% → 换成 zh 提示后 3.1%。
 
-落地做法（`vrdub/asr.py` 的 `_lid_start` / `_lid_wait`）：解码的同时在旁路线跑一次 SenseVoice 的语种头（`LocalASR.lid()`，同一套 fbank/LFR/CMVN，`language=auto`，只读 `<|xx|>` 那个 token）。正常段**并行、零额外等待**；只有判定要换语种时才多跑一遍（~350 ms GPU）。
+落地做法（`vrdub/engines/asr/transcriber.py` 的 `_lid_start` / `_lid_wait`）：解码的同时在旁路线跑一次 SenseVoice 的语种头（`LocalASR.lid()`，同一套 fbank/LFR/CMVN，`language=auto`，只读 `<|xx|>` 那个 token）。正常段**并行、零额外等待**；只有判定要换语种时才多跑一遍（~350 ms GPU）。
 
 | 探测说 | 200 段实测 | 怎么用 |
 |---|---|---|
@@ -390,7 +390,7 @@ CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库�
 
 ### 引擎怎么选：注册表 + 机器条件（换机器不改代码）
 
-这个项目要能搬到别人机器上跑，所以「用哪个模型」不写在代码里，写在 [vrdub/asr_engines.py](vrdub/asr_engines.py) 的规格表里。每条引擎声明：支持哪些语言、多大、要多少显存/内存/几核、实测延迟区间、实测质量分、能不能离线。
+这个项目要能搬到别人机器上跑，所以「用哪个模型」不写在代码里，写在 [vrdub/engines/asr/registry.py](vrdub/engines/asr/registry.py) 的规格表里。每条引擎声明：支持哪些语言、多大、要多少显存/内存/几核、实测延迟区间、实测质量分、能不能离线。
 
 选档规则（`asr_engines.pick(lang)`）：
 

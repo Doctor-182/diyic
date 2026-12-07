@@ -33,7 +33,7 @@ PYLIBS = os.path.join(ROOT, ".pylibs")
 HF = "https://huggingface.co"
 GH = "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.5.0"
 
-# (引擎 id, HF 仓库, 文件名, 大约 MB)  —— 与 vrdub/asr_gguf.py 的 ENGINES 一一对应
+# (引擎 id, HF 仓库, 文件名, 大约 MB)  —— 与 vrdub/engines/asr/gguf.py 的 ENGINES 一一对应
 GGUF = [
     ("qwen17", "handy-computer/Qwen3-ASR-1.7B-gguf", "Qwen3-ASR-1.7B-Q5_K_M.gguf", 1447),
     ("qwen06", "handy-computer/Qwen3-ASR-0.6B-gguf", "Qwen3-ASR-0.6B-Q8_0.gguf", 811),

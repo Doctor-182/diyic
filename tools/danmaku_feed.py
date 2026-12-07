@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
-"""把字幕事件喂给弹幕浮窗（vrdub/danmaku.py）。
+"""把字幕事件喂给弹幕浮窗（vrdub/ui/danmaku.py）。
 
 两个数据源：
   1) --src demo ：内置 6 条不同链的句子（不需要后端），自测/截图用；
@@ -8,8 +8,8 @@
                   把 seg 事件原样转成弹幕进程的 stdin 行。
 
 用法：
-  python tools/danmaku_feed.py --src demo --count 6 --hold 9 | python -m vrdub.danmaku
-  python tools/danmaku_feed.py --src sse  --hold 600       | python -m vrdub.danmaku
+  python tools/danmaku_feed.py --src demo --count 6 --hold 9 | python -m vrdub.ui.danmaku
+  python tools/danmaku_feed.py --src sse  --hold 600       | python -m vrdub.ui.danmaku
 
 输出（stdout，一行一个 JSON，正好是协议 §4 的格式）：
   {"op":"cfg","top_ratio":0.06,"lanes":4,"max_live":6,"dur_s":7.0,"alpha":100}

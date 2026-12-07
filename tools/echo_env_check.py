@@ -13,8 +13,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np                                     # noqa: E402
 
-from vrdub import cfg as cfgmod, audio, util, tts      # noqa: E402
-from vrdub import net as netmod                        # noqa: E402
+from vrdub import cfg as cfgmod
+import vrdub.audio.io.io as audio
+from vrdub import util
+import vrdub.engines.tts.cloud as tts  # noqa: E402
+from vrdub import net as netmod  # noqa: E402
 
 
 def corr_env(ta, va, tb, vb):
