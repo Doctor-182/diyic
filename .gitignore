@@ -47,3 +47,9 @@ desktop.ini
 out/
 # 一次性开发探针（引用开发机目录与语料，不进仓库）
 tools/dev/
+
+# ---- 测试跑完留下的临时目录（tests 里用 tempfile.mkdtemp，沙箱下会落回仓库根）----
+vdub_voice_*/
+vrdub-spk-*/
+vrdub-tl-test-*/
+vrdub_relay_*/

@@ -168,17 +168,19 @@ def resolve_named(kind: str, idx: int, name=None):
 
 def resolve(kind: str, idx: int):
     """设备索引失效时的兜底：index 还活着就用，否则按名字/默认找。"""
-    try:
-        p = pa_inst()
-        d = p.get_device_info_by_index(int(idx))
-        ok_in = d["maxInputChannels"] > 0
-        ok_out = d["maxOutputChannels"] > 0
-        # loop 也是采集设备（WASAPI loopback），必须当成输入来判 —— 漏了这一分支会导致
-        # 「换了回环设备却永远只收 #25」，实测踩过。
-        if (kind in ("in", "loop") and ok_in) or (kind == "out" and ok_out):
-            return int(idx)
-    except Exception:
-        pass
+    idx = int(idx if idx is not None else -1)
+    if idx >= 0:   # -1 = 自动：跳过号码校验，直接走下面的按名/默认探测
+        try:
+            p = pa_inst()
+            d = p.get_device_info_by_index(idx)
+            ok_in = d["maxInputChannels"] > 0
+            ok_out = d["maxOutputChannels"] > 0
+            # loop 也是采集设备（WASAPI loopback），必须当成输入来判 —— 漏了这一分支会导致
+            # 「换了回环设备却永远只收 #25」，实测踩过。
+            if (kind in ("in", "loop") and ok_in) or (kind == "out" and ok_out):
+                return idx
+        except Exception:
+            pass
     devs = list_devices()
     want = devs[_bucket(kind)]
     if kind == "out":
@@ -488,8 +490,15 @@ class Player:
         self.start()
 
     # ---------------------------------------------------------------- 写入
-    def push_mic(self, mono48k: np.ndarray):
-        self.mic.write(mono48k)
+    def push_mic(self, mono, rate=None):
+        """把麦克风原声混进播放（直通/监听）。rate 是这一块音频的原生采样率：
+        设备可能是 44.1k / 16k / 32k，直接当 48k 播会同时变调（44.1k 高 8.8%）和变速，
+        所以先重采样到播放率再写环。rate 为空时按 48k 处理（老调用点语义）。"""
+        a = np.asarray(mono, dtype=np.float32)
+        r = int(rate or self.rate)
+        if r != int(self.rate) and r > 0:
+            a = util.resample(a, r, self.rate)
+        self.mic.write(a)
 
     def backlog(self) -> float:
         """TTS 播放环里还压着多少秒音频（同传追上嘴的判据）。"""

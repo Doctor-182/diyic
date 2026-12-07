@@ -75,9 +75,10 @@ def common_prefix(a: str, b: str) -> int:
 
 
 class SpeakTask:
-    __slots__ = ("seg", "text", "lang", "voice", "rate", "tag", "queued_at")
+    __slots__ = ("seg", "text", "lang", "voice", "rate", "tag", "queued_at", "gen")
 
-    def __init__(self, seg, text, lang, voice, rate=1.0, tag=""):
+    def __init__(self, seg, text, lang, voice, rate=1.0, tag="", gen=0):
+        self.gen = gen          # 入队那一刻的「代」，按下停止后旧代的活全部作废
         self.seg = seg
         self.text = text
         self.lang = lang
@@ -156,6 +157,8 @@ def lang_leak(text: str, dst_lang: str) -> bool:
 class StreamChain:
     """A / B 共用：一边收音频一边识别翻译，出不出声由 speak 决定。"""
 
+    _gen = 0        # 类级默认：测试里用 __new__ 绕过构造函数时也要有「代」可用
+
     def __init__(self, name, speak, cfg, bus, asr, mt, tts, player=None, log=util.log,
                  src_key="mic", spk=None):
         self.name = name
@@ -182,6 +185,10 @@ class StreamChain:
         self._t0 = {}              # seg id → 开口时间戳
         self._fa = {}              # seg id → 第一声译文/音频落地的绝对时间
         self._pend = {}            # seg id → 还没播完的片段数（全播完才算 done）
+        # 「代」计数器：每次 cancel_all 自增。排队/正在合成的任务都带着入队时的代，
+        # 代对不上就直接丢 —— 否则按停止后，已经排进 TTS 队列和正在流式返回的那几句
+        # 还会继续出声（实测关链后还会冒出半句）。
+        self._gen = 0
         self._refine_slots = threading.Semaphore(2)
         self.osc = None            # chatbox 发送器（只有 A 链挂）
         self.tts_busy = False
@@ -272,12 +279,25 @@ class StreamChain:
         「关掉了还在动、还在响」。未完成的段统一留 drop 记录，事后能查到原因。
         """
         n = 0
+        self._gen += 1                      # 旧代作废：在流式的合成会自己退，排队的不再播
         try:
             while True:
                 self._in_q.get_nowait()
                 n += 1
         except queue.Empty:
             pass
+        cb = getattr(self, "_cb_q", None)   # chatbox 队列里还没发的那句也丢（否则关链后又冒一条）
+        if cb is not None:
+            try:
+                while True:
+                    item = cb.get_nowait()
+                    n += 1
+                    stt = (item or {}).get("st")
+                    if isinstance(stt, dict):
+                        stt["cb_pending"] = False
+                    cb.task_done()
+            except queue.Empty:
+                pass
         st = self.seg
         if st is not None and st.get("bus") is not None:
             self.bus.upd(st["bus"], state="drop", note=reason)
@@ -1083,7 +1103,7 @@ class StreamChain:
             sid = bseg["id"]
             self._pend[sid] = self._pend.get(sid, 0) + 1
             self._speak_q.put(SpeakTask(bseg, tail, dst, self.cfg.get("voice", ""),
-                                        self._rate(st)))
+                                        self._rate(st), gen=self._gen))
             st["clauses"] += 1
         if self.cfg.get("dbg_timing", False):
             self.log(f"{self.name} 收尾整句 {util.char_count(full)}字 → {util.char_count(full_dst)}字"
@@ -1113,7 +1133,8 @@ class StreamChain:
                 self._pend[sid] = self._pend.get(sid, 0) + 1
                 st["spoken_acc"] = (st.get("spoken_acc") or "") + piece
                 self._speak_q.put(SpeakTask(bseg, piece, st["dst_lang"],
-                                            self.cfg.get("voice", ""), self._rate(st, rate_hint)))
+                                            self.cfg.get("voice", ""), self._rate(st, rate_hint),
+                                            gen=self._gen))
                 st["clauses"] += 1
         except Exception as e:                        # noqa: BLE001
             self.log(f"{self.name} 补尾失败：{e!r}", "warn", self.name)
@@ -1176,7 +1197,8 @@ class StreamChain:
                         self._pend[sid] = self._pend.get(sid, 0) + 1
                         st["spoken_acc"] = (st.get("spoken_acc") or "") + say
                         self._speak_q.put(SpeakTask(bseg, say, self.cfg.get("dst_lang", "ja"),
-                                                    self.cfg.get("voice", ""), rate))
+                                                    self.cfg.get("voice", ""), rate,
+                                                    gen=self._gen))
                         st["clauses"] += 1
         except Exception as e:                        # noqa: BLE001
             self.log(f"{self.name} 翻译失败：{e!r}", "err", self.name)
@@ -1243,6 +1265,27 @@ class StreamChain:
                 if task.seg:
                     self.bus.upd(task.seg, state="err", note=f"合成 {e!r}"[:80])
 
+    def _tts_stream_guarded(self, task: SpeakTask, voice, lang, rate):
+        """合成流的护栏：半路报错也要把这段结算掉。
+
+        为什么单独包一层：TTS 抛异常时 _pend 里那道计数永远差 1，后面「全部播完」的收尾
+        既不会触发、也不会清计数 —— 段卡在「说话中」，而且后续的 done 会把 err 覆盖掉，
+        日志里只剩「合成失败」，界面上一句永远念不完。
+        """
+        seg = task.seg
+        try:
+            for chunk in self.tts.stream(task.text, voice, lang, rate=rate):
+                yield chunk
+        except Exception as e:                        # noqa: BLE001
+            self.log(f"{self.name} 合成中断：{e!r}", "err", self.name)
+            if seg is not None:
+                sid = seg.get("id")
+                if sid in self._pend:
+                    self._pend[sid] = max(0, self._pend[sid] - 1)
+                    if self._pend[sid] == 0:
+                        self._pend.pop(sid, None)
+                self.bus.upd(seg, state="err", note=f"合成 {e!r}"[:80])
+
     def _utter(self, task: SpeakTask):
         st = None
         voice = task.voice or self.cfg.get("voice", "")
@@ -1266,7 +1309,11 @@ class StreamChain:
         self.recent_tts = self.recent_tts[-8:]
         note_spoken(task.text)
         seg = task.seg
-        for chunk in self.tts.stream(task.text, voice, lang, rate=rate):
+        if int(getattr(task, "gen", 0) or 0) != self._gen:
+            return                                 # 入队后被「停止」作废：连合成都别花
+        for chunk in self._tts_stream_guarded(task, voice, lang, rate):
+            if int(getattr(task, "gen", 0) or 0) != self._gen:
+                return                             # 正在流式时被停：立刻闭嘴，别再灌播放环
             if first is None:
                 first = (time.time() - t0) * 1000.0
                 if seg is not None:

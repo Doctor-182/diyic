@@ -112,6 +112,8 @@ def main():
     _orig_name = audio.name_of
     audio.PttRec = FakeRec
     audio.name_of = lambda kind, idx: "麦克风 (Rapoo Gaming Headset)"
+    # 设备解析现在会真去枚举 WASAPI（名字优先、-1 自动），测试里固定成「号码即答案」
+    audio.resolve_named = lambda kind, idx, name=None: idx
     try:
         print("[1] start：按 mic_dev 开一条独立流，mic_on=False 也不管")
         FakeRec.made = []

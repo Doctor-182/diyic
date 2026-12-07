@@ -81,6 +81,10 @@ DEFAULTS = {
     # mt_on=False  → 只出原文，不翻、不合成、不发 chatbox（用户 m05780：全部停止时还在翻译）。
     "asr_on": True,
     "mt_on": True,
+    # C 链封存开关：截屏识别这一块是半成品（能出字，但整段译文/浮窗跟随/说话人归属都没定型）。
+    # True 时 F6/F7、控制台按钮、/api/ocr_* 全部拒绝执行 —— 不是隐藏，是真的不跑，省得
+    # 半成品在 VRChat 里弹出半截译文还把 /api/state 拖住。
+    "ocr_sealed": True,
     "ocr_on": False,
     # C 链工作方式：hotkey = 只在按 F6/点「识别一帧」时抓一帧（推荐，不占 CPU、不误读桌面）
     #               poll   = 老行为，常驻轮询（0.35 s/帧）
@@ -95,20 +99,20 @@ DEFAULTS = {
     # 因为这是「我现在就要说一句」的显式动作；识别引擎照样跟着 A 链（asr_engine_a），
     # 想要更准就在控制台把 A 链档切到云端 / GGUF，不用为它单独加按钮。
     "ptt_on": True,
-    "ptt_dev": 0,               # 0 = 跟 mic_dev
+    "ptt_dev": 0,               # 0 = 跟 mic_dev（mic_dev 为 -1 时同样走自动）
     "ptt_max": 30.0,            # 一次最长录几秒（防按下去忘了松手占着麦克风）
     "ptt_min": 0.35,            # 短于这个秒数当误触，不送去识别
-    # 设备
-    "mic_dev": 23,
-    "out_dev": 19,
+    # 设备：-1 = 自动（不写死号码，按 dev_names 里的名字找；新机器/换设备都靠这条）
+    "mic_dev": -1,
+    "out_dev": -1,
     "loop_src": "process",      # B 链输入来源：process = 只采 VRChat 进程树（推荐），device = 采某个设备
     "loop_proc": "VRChat.exe",  # loop_src=process 时要采的进程名
-    "loop_dev": 25,             # loop_src=device 时采的设备（扬声器回环 / 虚拟线回环）
+    "loop_dev": -1,             # loop_src=device 时采的设备（-1 = 自动挑一个回环设备）
     # 设备名（key: in/out/mon/loop）：开机按名字重新绑定，号码只做兜底。
     # Windows 每次启动枚举顺序都可能换（实测 #19 从 CABLE Input 变成扬声器），只认号码会把
     # 日语放给耳机、把耳机麦克风换成阵列麦，而且通道数校验拦不住，所以必须存名字。
     "dev_names": {},
-    "mon_dev": 18,              # 测听/自听设备（耳机）
+    "mon_dev": -1,              # 测听/自听设备（耳机；-1 = 自动，找不到就退回输出设备）
     "mon_on": True,             # 监听：合成音同时放一份到耳机，自己听得见
     "mon_gain": 1.0,            # 监听音量倍率
     "pass_on": True,            # VRChat 专线直通：VRChat 的声音原样放回耳机（否则改走虚拟线后自己听不见）
@@ -225,6 +229,10 @@ DEFAULTS = {
     "leak_gate": False,         # 麦克风 vs B 链「电平包络相关」判漏音
     "bleed_lvl": False,         # 用「B 链那一刻更响」判漏音
     "mt_model": "qwen3.6-flash",
+    # B 链「流式断句」开关：开 = 边收边按子句切开念（首声快，但日语常断在半句，
+    # 听感一顿一顿）；关 = 整句定稿再念（连贯，多等 0.3–0.6 s）。A 链不受影响 ——
+    # A 链本来就靠流式抢延迟，整句等就追不上嘴。
+    "mt_stream_sub_b": False,
     # 浮窗
     "hud_on": True,
     "hud_alpha": 92,

@@ -166,6 +166,9 @@ class Translator:
         if src in ("auto", "", None) and util.lang_ok(text, dst):
             yield text, 0.0, False, None          # 原文已是目标语言 → 直通
             return
+        # 断句开关：A 链（want_rate=True，麦克风那一路）永远流式抢延迟；
+        # B 链默认整句定稿再念，cfg.mt_stream_sub_b 才开成边收边切。
+        sub = True if want_rate else bool(self.cfg.get("mt_stream_sub_b", False))
         body = self._body(text, src, dst, card, True, ctx=ctx, custom=custom)
         buf = ""
         t0 = time.time()
@@ -175,6 +178,8 @@ class Translator:
             if first_ms is None:
                 first_ms = (time.time() - t0) * 1000.0
             buf += j
+            if not sub:
+                continue                      # 不断句：攒到模型说完，下面 tail 一次交出去
             while True:
                 k = split_clause(buf)
                 if k is None:

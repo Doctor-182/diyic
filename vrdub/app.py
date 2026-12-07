@@ -235,21 +235,28 @@ class App:
         从 CABLE Input 变成扬声器 Rapoo），所以号码只能兜底，名字才是真身份。
         """
         try:
-            idx = int(self.cfg.get(key, 0) or 0)
+            idx = int(self.cfg.get(key, -1) if self.cfg.get(key) is not None else -1)
         except Exception:                               # noqa: BLE001
-            idx = 0
+            idx = -1
         names = self.cfg.get("dev_names") or {}
         nm = names.get(nk or kind) if isinstance(names, dict) else None
         try:
             return audio.resolve_named(kind, idx, nm)
         except Exception as e:                          # noqa: BLE001
-            util.log(f"设备解析失败 {key}={idx}（{e!r}），沿用号码", "warn", "audio")
-            return idx
+            keep = idx if idx >= 0 else 0
+            util.log(f"设备解析失败 {key}={idx}（{e!r}），沿用号码 #{keep}", "warn", "audio")
+            return keep
 
     def _bind(self, kind, key, nk=None):
         """解析 + 回写索引与名字（下次启动就能按名字找回来）。"""
         i = self._dev(kind, key, nk)
-        if i != self.cfg.get(key):
+        # 配置里是 -1（自动）时不回写号码：一旦写回具体号码，「自动」就永久退化成
+        # 「永远用这台机器上次枚举到的那个设备」，换设备/换机器又要人工改。
+        try:
+            cur = int(self.cfg.get(key, -1) if self.cfg.get(key) is not None else -1)
+        except Exception:                               # noqa: BLE001
+            cur = -1
+        if cur >= 0 and i != cur:
             self.cfg.update({key: i})
         try:
             nm = audio.name_of(kind, i)
@@ -268,6 +275,10 @@ class App:
         try:
             out_i = self._bind("out", "out_dev", "out")
             mon_i = self._bind("out", "mon_dev", "mon") if self.cfg.get("mon_on", True) else 0
+            if mon_i and mon_i == out_i:
+                # 测听和输出撞到同一台设备＝自己听自己（还会二次混音），宁可关掉测听
+                util.log(f"测听设备与输出是同一个（#{mon_i}），已关掉测听", "warn", "audio")
+                mon_i = 0
             self.player = audio.Player(out_i, mon_idx=mon_i, log=util.log)
             self.player.duck = float(self.cfg.get("duck", 0.0))
             self.player.gain_tts = float(self.cfg.get("gain", 1.0))
@@ -629,7 +640,7 @@ class App:
             on = bool(self.cfg.get("mic_on", True))
             if on and (bool(self.cfg.get("passthru")) or self.cfg.get("mode") == "pass"):
                 if self.player is not None:
-                    self.player.push_mic(mono)
+                    self.player.push_mic(mono, rate)
             # 硬闸：A 链关掉 / 识别总闸关掉 / 直通模式 → 连音频都不进分段器。
             # 以前这里只判 mic_on，于是「全部停止」之后照样识别、照样翻译、照样上字幕
             # （用户 m05780：字幕还在翻，只是不出声）。
@@ -1392,7 +1403,8 @@ class App:
                         "fade": float(c.get("ocr_fade", 0.6))},
             "ocr": {"mode": str(c.get("ocr_mode", "hotkey")),
                     "src": str(c.get("ocr_src", "auto")),
-                    "on": bool(c.get("ocr_on")),
+                    "on": bool(c.get("ocr_on")) and not bool(c.get("ocr_sealed")),
+                    "sealed": bool(c.get("ocr_sealed")),
                     "region": list(c.get("ocr_region") or []),
                     "ready": ocr_ready,
                     "vl": int(ocr_stat.get("vl", 0)),
@@ -1790,6 +1802,9 @@ class App:
     def api_chains(self, body):
         patch = {k: bool(v) for k, v in (body or {}).items()
                  if k in ("out_on", "in_on", "ocr_on", "asr_on", "mt_on")}
+        if patch.get("ocr_on") and self.cfg.get("ocr_sealed"):
+            patch.pop("ocr_on")
+            util.log("C 链已封存，不开", "warn", "ocr")
         self.api_cfg(patch)
         return {"ok": True, **{k: bool(self.cfg.get(k))
                                for k in ("out_on", "in_on", "ocr_on", "asr_on", "mt_on")}}
@@ -1833,7 +1848,7 @@ class App:
         pcm, first, total = self.synth.synth(dst, voice, dst_lang,
                                              rate=(float(self.cfg.get("speed", 1.0)) or None))
         audio_s = len(pcm) / 2.0 / 24000.0
-        dev = int(body.get("dev") or self.cfg.get("out_dev", 19))
+        dev = int(body.get("dev") or 0) or self._dev("out", "out_dev", "out")
         if self.player is not None and not body.get("dev"):
             # 走播放环：和 A 链真出声同一条路（CABLE Input + 监听耳机都拿到）
             self.player.push_tts_pcm(pcm, 24000)
@@ -1891,7 +1906,7 @@ class App:
             if act == "start":
                 if rec is not None:
                     return {"ok": True, "already": True, "secs": round(time.time() - self._ptt_at, 2)}
-                dev = int(self.cfg.get("ptt_dev") or 0) or int(self.cfg.get("mic_dev", 23))
+                dev = int(self.cfg.get("ptt_dev") or 0) or self._dev("in", "mic_dev", "in")
                 dname = audio.name_of("in", dev)
                 rec = audio.PttRec(dev, log=util.log)
                 try:
@@ -2097,7 +2112,7 @@ class App:
                 with wave.open(dst, "rb") as w:
                     sr = w.getframerate()
                     pcm = w.readframes(w.getnframes())
-                dev = int(self.cfg.get("mon_dev", 19))
+                dev = self._dev("out", "mon_dev", "mon")
                 threading.Thread(target=lambda: audio.play_pcm(
                     dev, pcm, sr, float(self.cfg.get("gain", 1.0)), log=util.log),
                     name="voice-play", daemon=True).start()
@@ -2109,7 +2124,7 @@ class App:
         except Exception:                                # noqa: BLE001
             secs_want = 15.0
         secs_want = max(3.0, min(30.0, secs_want))
-        dev = int(self.cfg.get("mic_dev", 23))
+        dev = self._dev("in", "mic_dev", "in")
         # 录音期间把 A 链采集让出来：同一支麦上两路流，WASAPI 共享模式虽然允许，
         # 但采样率协商会互相拖（实测偶发 -9999），不如干脆让一下。
         had_mic = self.mic_cap is not None
@@ -2294,7 +2309,7 @@ class App:
             except Exception as e:                        # noqa: BLE001
                 return {"ok": False, "err": str(e)[:300], "local": ttslocalmod.status(self.cfg)}
             if body.get("play", True) and pcm:
-                dev = int(self.cfg.get("mon_dev", 18))
+                dev = self._dev("out", "mon_dev", "mon")
                 threading.Thread(target=lambda: audio.play_pcm(dev, pcm, 24000,
                                                                float(self.cfg.get("gain", 1.0)),
                                                                log=util.log),
@@ -2329,7 +2344,7 @@ class App:
         self.bus.emit("tts_test", res)
         util.log(f"试听：首包 {first:.0f}ms / 共 {ms:.0f}ms / {audio_s:.1f}s 音频", "info", "tts")
         if play and pcm:
-            dev = int(self.cfg.get("mon_dev", 18))
+            dev = self._dev("out", "mon_dev", "mon")
             threading.Thread(target=lambda: audio.play_pcm(dev, pcm, 24000,
                                                            float(self.cfg.get("gain", 1.0)),
                                                            log=util.log),
@@ -2338,7 +2353,11 @@ class App:
 
     # ================================================================ OCR
     def apply_ocr(self, force: bool = False):
-        on = bool(self.cfg.get("ocr_on")) and bool(self.cfg.get("in_on", True))
+        sealed = bool(self.cfg.get("ocr_sealed"))
+        if sealed and bool(self.cfg.get("ocr_on")):
+            util.log("C 链已封存（ocr_sealed），忽略 ocr_on", "warn", "ocr")
+        on = (bool(self.cfg.get("ocr_on")) and not sealed
+              and bool(self.cfg.get("in_on", True)))
         if force and self.ocr is not None:
             try:
                 self.ocr.stop()
@@ -2427,6 +2446,8 @@ class App:
 
     def api_ocr_once(self, body):
         """只识别这一帧（快捷键 F6 / 控制台按钮）。"""
+        if self.cfg.get("ocr_sealed"):
+            return {"ok": False, "error": "C 链已封存（ocr_sealed=true）", "lines": 0}
         body = body or {}
         if self._ensure_ocr() is None:
             return {"ok": False, "error": "ocr_not_ready"}
@@ -2503,6 +2524,8 @@ class App:
         return {"ok": True, "region": phys, "logical": region_logical, "dpr": dpr}
 
     def api_ocr_test(self, body):
+        if self.cfg.get("ocr_sealed"):
+            return {"ok": False, "err": "C 链已封存（ocr_sealed=true）"}
         if self.ocr is None:
             self.apply_ocr()
         if self.ocr is None:
@@ -2582,9 +2605,12 @@ class App:
             add("devices", bool(devs["input"] and devs["output"]),
                 f"in {len(devs['input'])} / out {len(devs['output'])} / loop {len(devs['loop'])}")
             for k, key in (("mic", "mic_dev"), ("out", "out_dev"), ("loop", "loop_dev")):
-                i = int(self.cfg.get(key))
-                add("dev-" + k, audio.resolve("in" if k == "mic" else ("out" if k == "out" else "loop"), i) == i,
-                    f"#{i}")
+                kd = "in" if k == "mic" else ("out" if k == "out" else "loop")
+                raw = int(self.cfg.get(key) if self.cfg.get(key) is not None else -1)
+                i = self._dev(kd, key, kd)
+                # 自动模式（-1）只要求能解析出人在的设备；写死号码才要求号码还活着
+                add("dev-" + k, i >= 0 and (raw < 0 or audio.resolve(kd, i) == i),
+                    f"#{i}" + ("（自动）" if raw < 0 else ""))
         except Exception as e:                          # noqa: BLE001
             add("devices", False, repr(e))
         # 合成 → 识别 回环（同一段话，验证两端都活着）
