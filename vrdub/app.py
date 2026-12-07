@@ -874,6 +874,7 @@ class App:
             p = subprocess.Popen(childmod.argv(name), stdin=subprocess.DEVNULL,
                                  stdout=subprocess.DEVNULL, stderr=log,
                                  cwd=ROOT, env=env, creationflags=CREATE_NO_WINDOW)
+            childmod.attach(p)
             self._ui[name] = p
             self._ui_log[name] = log
             util.log(f"{name} 起 pid={p.pid}", "info", name)
@@ -965,6 +966,7 @@ class App:
                                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                                     stderr=self.hud_log, cwd=ROOT, env=env,
                                                     creationflags=CREATE_NO_WINDOW)
+            childmod.attach(self.hud)
             self.hud_send({"op": "cfg", "alpha": int(self.cfg.get("hud_alpha", 92)),
                            "scale": int(self.cfg.get("hud_scale", 100)),
                            "rows": int(self.cfg.get("hud_rows", 8)),
@@ -1040,6 +1042,7 @@ class App:
                                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                                     stderr=self.overlay_log, cwd=ROOT, env=env,
                                                     creationflags=CREATE_NO_WINDOW)
+            childmod.attach(self.overlay)
             self.overlay_send(self._overlay_cfg())
             util.log(f"C 链原位浮现起 pid={self.overlay.pid}", "info", "overlay")
         except Exception as e:                      # noqa: BLE001
@@ -1146,6 +1149,7 @@ class App:
                                                     stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
                                                     stderr=self.danmaku_log, cwd=ROOT, env=env,
                                                     creationflags=CREATE_NO_WINDOW)
+            childmod.attach(self.danmaku)
             self.danmaku_send(self._danmaku_cfg())
             util.log(f"弹幕浮窗起 pid={self.danmaku.pid}", "info", "danmaku")
         except Exception as e:                          # noqa: BLE001
@@ -2532,6 +2536,8 @@ class App:
             self.overlay_send({"op": "quit"})
         except Exception:
             pass
+        self.ui_stop("ball")
+        self.ui_stop("spkui")
         self.hud_stop()
         self.danmaku_stop()
         self.overlay_stop()
@@ -2675,6 +2681,8 @@ def main(argv):
     rc_child = childmod.run_if_child(argv)
     if rc_child is not None:
         return rc_child
+    if os.environ.get("VRDUB_PARENT_WATCH") == "1":
+        childmod.watch_parent()
     use_hud = "--no-hud" not in argv
     use_web = "--no-web" not in argv
     if "--force" not in argv and not _single_instance():

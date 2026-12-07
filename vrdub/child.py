@@ -18,11 +18,141 @@ from __future__ import annotations
 import importlib
 import os
 import sys
+import threading
 
 from . import paths
 from . import version
 
 CREATE_NO_WINDOW = 0x08000000
+
+_JOB = None
+_JOB_TRIED = False
+_K32 = None
+
+
+def _kernel32():
+    """延迟拿 kernel32，避免非 Windows 环境 import 就失败。"""
+    global _K32
+    if _K32 is not None:
+        return _K32
+    import ctypes
+    from ctypes import wintypes
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k32.OpenProcess.restype = wintypes.HANDLE
+    k32.CloseHandle.argtypes = [wintypes.HANDLE]
+    k32.CloseHandle.restype = wintypes.BOOL
+    k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k32.AssignProcessToJobObject.restype = wintypes.BOOL
+    k32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    k32.WaitForSingleObject.restype = wintypes.DWORD
+    _K32 = k32
+    return k32
+
+
+def _job():
+    """建一个「句柄关闭就杀光成员」的 Windows Job Object，父进程被强杀也能带走子窗口。"""
+    global _JOB, _JOB_TRIED
+    if os.name != "nt" or _JOB_TRIED:
+        return _JOB
+    _JOB_TRIED = True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class IO_COUNTERS(ctypes.Structure):
+            _fields_ = [
+                ("ReadOperationCount", ctypes.c_ulonglong),
+                ("WriteOperationCount", ctypes.c_ulonglong),
+                ("OtherOperationCount", ctypes.c_ulonglong),
+                ("ReadTransferCount", ctypes.c_ulonglong),
+                ("WriteTransferCount", ctypes.c_ulonglong),
+                ("OtherTransferCount", ctypes.c_ulonglong),
+            ]
+
+        class JOBOBJECT_BASIC_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("PerProcessUserTimeLimit", ctypes.c_longlong),
+                ("PerJobUserTimeLimit", ctypes.c_longlong),
+                ("LimitFlags", ctypes.c_uint32),
+                ("MinimumWorkingSetSize", ctypes.c_size_t),
+                ("MaximumWorkingSetSize", ctypes.c_size_t),
+                ("ActiveProcessLimit", ctypes.c_uint32),
+                ("Affinity", ctypes.c_size_t),
+                ("PriorityClass", ctypes.c_uint32),
+                ("SchedulingClass", ctypes.c_uint32),
+            ]
+
+        class JOBOBJECT_EXTENDED_LIMIT_INFORMATION(ctypes.Structure):
+            _fields_ = [
+                ("BasicLimitInformation", JOBOBJECT_BASIC_LIMIT_INFORMATION),
+                ("IoInfo", IO_COUNTERS),
+                ("ProcessMemoryLimit", ctypes.c_size_t),
+                ("JobMemoryLimit", ctypes.c_size_t),
+                ("PeakProcessMemoryUsed", ctypes.c_size_t),
+                ("PeakJobMemoryUsed", ctypes.c_size_t),
+            ]
+
+        k32 = _kernel32()
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.SetInformationJobObject.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.SetInformationJobObject.restype = wintypes.BOOL
+
+        h = k32.CreateJobObjectW(None, None)
+        if not h:
+            return None
+        info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION()
+        info.BasicLimitInformation.LimitFlags = 0x00002000  # KILL_ON_JOB_CLOSE
+        if not k32.SetInformationJobObject(
+                h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+            k32.CloseHandle(h)
+            return None
+        _JOB = h
+        return _JOB
+    except Exception:
+        _JOB = None
+        return None
+
+
+def attach(p) -> bool:
+    """把刚 Popen 出来的子进程放进 Job；失败就靠子进程自己的父进程看门狗。"""
+    job = _job()
+    if not job:
+        return False
+    try:
+        k32 = _kernel32()
+        h = k32.OpenProcess(0x0100 | 0x0001, False, int(p.pid))
+        if not h:
+            return False
+        try:
+            return bool(k32.AssignProcessToJobObject(job, h))
+        finally:
+            k32.CloseHandle(h)
+    except Exception:
+        return False
+
+
+def watch_parent() -> None:
+    """父进程一退出就立即结束自己；用进程句柄等待，避免 PID 复用误判。"""
+    if os.name != "nt":
+        return
+    try:
+        k32 = _kernel32()
+        h = k32.OpenProcess(0x00100000, False, os.getppid())  # SYNCHRONIZE
+        if not h:
+            return
+
+        def _wait():
+            try:
+                k32.WaitForSingleObject(h, 0xFFFFFFFF)
+            finally:
+                os._exit(0)
+
+        threading.Thread(target=_wait, name="parent-watch", daemon=True).start()
+    except Exception:
+        return
 
 # 名字 -> 模块名（导入后调 _RUNNERS 里对应入口）
 CHILDREN = {
@@ -222,6 +352,7 @@ def run_if_child(argv) -> "int | None":
     name = argv[i + 1] if len(argv) > i + 1 else ""
     rest = argv[i + 2:]
     _ensure_streams()
+    watch_parent()
     # 子程序自己的 argparse 会去读 sys.argv（比如 danmaku 的 --style/--scale），
     # 不把 --child NAME 摘掉就会报 "unrecognized arguments: --child danmaku"。
     sys.argv = [sys.argv[0]] + rest
