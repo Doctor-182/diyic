@@ -1,5 +1,12 @@
 # -*- coding: utf-8 -*-
-"""启动文件
+r"""启动文件：把配置、音频、两条识别链、三类显示窗口和 HTTP 服务组装成一个进程。
+
+这个文件本身不实现识别、翻译、合成，它更像“总装车间”：
+
+- `App` 持有所有长期对象（配置、总线、云端客户端、播放器、两条链、子进程）
+- `start()` 按固定顺序把音频、链路、HTTP 服务、悬浮窗逐个拉起来
+- `api_*` 方法给 `server.py` 调用，负责把网页/悬浮球的操作落到运行中的对象上
+- `run_forever()` 提供命令行下的 `q`、`m`、`t`、`c` 四个简易控制命令
 
 下面指令在配置好模型后等价于使用 run.bat 启动：
 
@@ -11,14 +18,22 @@ $env:PYTHONUNBUFFERED = "1"
 & "C:\ProgramData\miniconda3\envs\work-vrc-diyic\python.exe" -m vrdub.app
 ```
 
-其中 vrdub.app 本身携带以下参数：
+其中 `vrdub.app` 支持以下参数：
 
-- python -m vrdub.app            正常启动，自动开浏览器
-- python -m vrdub.app --no-hud   不开浮窗
-- python -m vrdub.app --no-web   不开浏览器
-- python -m vrdub.app --selftest 只做本地自检（模型/设备/端点），不起链路 
+- `python -m vrdub.app`            正常启动，自动开浏览器
+- `python -m vrdub.app --no-hud`   不开浮窗、弹幕、原位浮现、悬浮球、说话人窗口
+- `python -m vrdub.app --no-web`   不自动打开浏览器，HTTP 服务仍然启动
+- `python -m vrdub.app --selftest` 只做本地自检（模型/设备/端点），不起链路
+- `python -m vrdub.app --force`    跳过单实例锁，强制再起一个后端（排障用）
 
-TODO：不理解 selftest 这个参数操作
+`--selftest` 不是“把应用跑起来再检查”，而是完全不进入常驻循环：
+它只构造一次 `App`，依次检查 `Python`、`numpy`、密钥、本地 `ASR`、音频设备、
+`TTS→ASR` 回环、云端翻译，把结果写到 `out/selftest.md` 后退出。
+因此它不会开麦克风、不会连 `VRChat`、不会启动任何 `Qt` 窗口。
+
+代码按 `# ==== 分区名` 切开，从上到下依次是：
+启动、音频、周期任务、小窗口、浮窗、状态、密钥、改配置、麦克风/链、
+音色/试听、`OCR`、退出、自检。排障时先搜分区名，再找对应方法即可。
 """
 from __future__ import annotations
 
@@ -69,26 +84,47 @@ _child_py = childmod.python
 
 
 class App:
+    """后端总装配器：一个实例对应一个后端进程。
+
+    线程模型（都是 daemon，主线程退出时一起结束）：
+    - `warm`：启动时预热云端/本地 ASR
+    - `proccycle`：进程回环断线重连
+    - `tick`：每 5 秒给子窗口发 ping、检查子进程是否需要重启
+    - `fanout`：从总线取字幕事件，分发给浮窗和弹幕
+    - `mem`：RSS 看门狗，软线释放模型，硬线主动退出让启动器拉起
+
+    子进程：`hud`、`danmaku`、`ocr_overlay` 通过 stdin 收 JSON 行；
+    `ball`、`spkui` 不接管道，靠 HTTP 轮询后端。
+    """
+
     def __init__(self, use_hud=True, use_web=True):
+        # ---- 进程级状态 -------------------------------------------------
         self.t0 = time.time()
         self.cfg = cfgmod.Cfg()
         self.bus = busmod.Bus()
         self.use_hud = use_hud
         self.use_web = use_web
         self.stopping = False
+
+        # ---- 云端客户端 -------------------------------------------------
+        # `net` 走套餐端点；`net_payg` 只在音色克隆时用，没有按量 Key 就不创建。
         self.net = netmod.Net("ali", self.cfg.host, self.cfg.key, slots=10)
         # 按量付费端点单独一条（音色复刻不一定在套餐里；只有克隆会用到，懒连接）
         self.net_payg = (netmod.Net("payg", self.cfg.payg_host, self.cfg.payg_key, slots=2)
                          if getattr(self.cfg, "payg_key", "") else None)
+
+        # ---- 云端能力封装 -----------------------------------------------
         self.synth = ttsmod.Synth(self.cfg, self.net)
         self.asr = Transcriber(self.cfg, self.net)
         self.mt = mtmod.Translator(self.cfg, self.net)
         self.cloner = voicemod.Cloner(self.cfg, self.net, self.net_payg)
         self.voice_job = None        # 克隆任务状态（前端轮询 /api/voice_clone）
+
+        # ---- 音频句柄 ---------------------------------------------------
         self.player = None
-        self.through = None
-        self.mic_cap = None
-        self.loop_cap = None
+        self.through = None           # “虚拟线 → 耳机”的直通，只有 device 模式才用
+        self.mic_cap = None           # A 链麦克风采集
+        self.loop_cap = None          # B 链设备回环采集（loop_src=device 时）
         self.proc_loop = None        # B 链输入：VRChat 进程回环（只出这个进程树的声音）
         self._proc_q = queue.Queue(maxsize=64)
         # 麦克风与 B 链那一路的电平包络（20ms 一格，各留 12 秒）：
@@ -98,6 +134,10 @@ class App:
         self._env_loop = collections.deque(maxlen=600)
         self._proc_th = None
         self._proc_next = 0.0        # 下次尝试连 VRChat 的时间
+
+        # ---- 两条主链 ---------------------------------------------------
+        # A 链：麦克风 → ASR → 翻译 → TTS → 播放器（可回灌 VRChat）
+        # B 链：VRChat 声音 → ASR → 翻译 → 字幕/弹幕
         self.seg_a = None
         self.seg_b = None
         # 分人（说话人分离）：只挂 B 链。模型不在/算失败都不影响字幕，编号只是晚到。
@@ -114,6 +154,8 @@ class App:
         self.chain_a.leak_check = self._a_leak
         self.chain_a.out_check = self._out_echo
         self.chain_a.echo_match = self._echo_match
+
+        # ---- C 链 / 窗口 / 服务 -----------------------------------------
         self.ocr_bridge = chains.OcrBridge(self.cfg, self.bus)
         self.ocr_bridge.raw_hook = self._ocr_raw      # 原文先浮
         self.ocr_bridge.show_hook = self._ocr_show    # 译文原地替换
@@ -128,17 +170,23 @@ class App:
         self.danmaku_log = None
         self._ui = {}              # {"ball": Popen, "spkui": Popen} 两个小窗口
         self._ui_log = {}
-        self._io_lk = threading.Lock()
-        self.last_crop = None
-        self._dev_cache = (0.0, None)
-        self._calib = None
-        self._calib_b = None
-        self._stop = threading.Event()
+        self._io_lk = threading.Lock()   # 多个线程往同一子进程 stdin 写 JSON 时串行化
+        self.last_crop = None            # 最近一次框选截图，供前端预览
+        self._dev_cache = (0.0, None)    # (缓存时间, 设备列表)，避免每次 state 都枚举
+        self._calib = None               # A 链开麦后 0.9 秒的噪声校准状态
+        self._calib_b = None             # B 链开回环后的噪声校准状态
+        self._stop = threading.Event()   # 所有后台循环用它统一收尾
         util.add_sink(lambda rec: self.bus.emit("log", {"lv": rec["lv"], "msg": rec["msg"],
                                                         "tag": rec.get("tag", "")}))
 
     # ================================================================ 启动
     def start(self):
+        """按依赖顺序启动整个后端；任何一步失败都尽量降级而不是直接退出。
+
+        顺序：日志 → 配置/人设 → 云端预热 → 两条链 → OSC → 音频 → HTTP → 窗口。
+        其中音频失败只影响对应那一路，HTTP 和字幕窗口仍然可以工作。
+        """
+        # 先把上一轮日志轮转掉，避免 8 MB 的旧日志继续膨胀。
         rot = util.rotate_logs()          # 先转日志，别让上一轮的 8 MB 又长上去
         util.log(f"{version.full()} · pid={os.getpid()} · 冻结={version.frozen()} · 根目录 {ROOT}",
                  "info", "boot")
@@ -153,9 +201,11 @@ class App:
         util.log(f"人设卡：{self.cfg.get('card')} · 自定义口吻 "
                  f"{'空' if not pc else str(len(pc)) + ' 字'}", "info", "boot")
         self._check()
+        # 没有云端 Key 时只报警，不阻断启动：本地 ASR 仍然可用，字幕仍能工作。
         if not self.cfg.key:
             util.log("没有 DASHSCOPE_TOKENPLAN_KEY（.env.local），云端功能会全挂", "err", "boot")
         threading.Thread(target=self.asr.warm, name="warm", daemon=True).start()
+        # 本地模型和 GGUF 都放后台预热，避免第一句话卡在加载上。
         self._warm_gguf()                   # 选了 GGUF 档就后台先载入，别等第一句话
         if self.synth.engine() == "local":
             self._warm_tts()                # 本地合成：载入一次就常驻（否则每句白付 4.6 s）
@@ -168,8 +218,12 @@ class App:
         self.start_player()
         self.start_mic()
         self.start_loop()
+
+        # HTTP 服务必须在窗口之前起：悬浮球/说话人窗口启动后就会来轮询。
         self.server = srvmod.Server(self)
         port = self.server.start()
+
+        # `use_hud` 是命令行总开关（--no-hud），具体某一类窗口再由配置决定。
         if self.use_hud and self.cfg.get("hud_on", True):
             self.hud_start()
         if self.use_hud and self.cfg.get("danmaku", True):
@@ -182,6 +236,8 @@ class App:
             self.ui_start("ball")
         if self.cfg.get("spkui_on", True):
             self.ui_start("spkui")
+
+        # 这三个循环分别负责：事件分发、子进程保活、断线重连、内存看门狗。
         threading.Thread(target=self._fanout, name="fanout", daemon=True).start()
         threading.Thread(target=self._tick, name="tick", daemon=True).start()
         threading.Thread(target=self._mem_watch, name="mem", daemon=True).start()
@@ -190,6 +246,7 @@ class App:
         self.apply_ocr()
         self.hotkeys = self._hotkeys()
         if self.use_web:
+            # 延迟 1.2 秒再开浏览器：给 HTTP 服务一点时间完成端口绑定。
             threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()
         try:
             d = self.devices().get("out") or []
@@ -204,6 +261,7 @@ class App:
                  f"· 音色 {str(self.cfg.get('voice'))[-8:]}", "info", "boot")
 
     def _check(self):
+        """只检查本地 ASR 是否可用，并把结论写进日志；不抛异常打断启动。"""
         try:
             self.asr.local.ready()
             util.log(f"本地识别：{self.asr.local.note}", "info" if self.asr.local.ready() else "warn", "asr")
@@ -211,6 +269,7 @@ class App:
             util.log(f"本地识别不可用：{e!r}", "warn", "asr")
 
     def _hotkeys(self):
+        """注册全局快捷键：闭麦、B 链开关、清屏、C 链开关、单帧识别、框选。"""
         from .hotkey import Hotkeys
         hk = Hotkeys(on_mic=lambda on: self.set_mic(on),
                      on_b=lambda: self.api_chains({"in_on": not self.cfg.get("in_on", True)}),
@@ -261,6 +320,7 @@ class App:
         return i
 
     def start_player(self):
+        """打开输出设备：TTS 主输出 + 可选的耳机监听，并重建直通线。"""
         self.stop_player()
         try:
             out_i = self._bind("out", "out_dev", "out")
@@ -325,6 +385,7 @@ class App:
             util.log(f"直通开不了：{e!r}", "warn", "audio")
 
     def stop_through(self):
+        """停止“虚拟线 → 耳机”的直通；没有直通时也安全。"""
         th = getattr(self, "through", None)
         if th is not None:
             try:
@@ -334,6 +395,7 @@ class App:
             self.through = None
 
     def stop_player(self):
+        """先停直通，再停播放器；重复调用不会报错。"""
         self.stop_through()
         if self.player is not None:
             try:
@@ -343,6 +405,7 @@ class App:
             self.player = None
 
     def start_mic(self):
+        """打开 A 链麦克风，并把音频块接到 `_mic_block` 与 A 链分段器。"""
         self.stop_mic()
         try:
             idx = self._bind("in", "mic_dev", "in")
@@ -359,6 +422,7 @@ class App:
             self.bus.set_mic(on=False, dev=None, reason=f"麦克风打不开 {e!r}"[:60])
 
     def stop_mic(self):
+        """关闭 A 链麦克风采集。"""
         if self.mic_cap is not None:
             try:
                 self.mic_cap.stop()
@@ -431,6 +495,11 @@ class App:
                 pass
 
     def _proc_writer(self):
+        """把进程回环线程塞进队列的块，转交给 B 链分段器。
+
+        单独开一个消费者线程，是为了让 WASAPI 回调线程只做 `put_nowait`，
+        不在实时线程里跑重采样/VAD/日志。
+        """
         while not self._stop.is_set():
             try:
                 item = self._proc_q.get(timeout=0.2)
@@ -445,6 +514,7 @@ class App:
                 util.log(f"B 链喂块出错：{e!r}", "warn", "audio")
 
     def stop_loop(self):
+        """同时停“进程回环”和“设备回环”两种 B 链输入。"""
         if self.proc_loop is not None:
             try:
                 self.proc_loop.stop()
@@ -504,6 +574,7 @@ class App:
                  f"（原 {old:.1f}）", "info", "vad")
 
     def _env_push(self, kind, db):
+        """记录 20 ms 一格的 dBFS 包络，供回声/漏音检测做相关分析。"""
         (self._env_mic if kind == "mic" else self._env_loop).append((time.time(), float(db)))
 
     def _out_echo(self, t0, t1):
@@ -598,6 +669,7 @@ class App:
             return 0.0, -99.0, -99.0
 
     def _mic_block(self, block, rate):
+        """麦克风音频回调：算电平、校准噪声、可选出声、满足硬闸才送分段器。"""
         try:
             mono = block.mean(axis=1) if getattr(block, "ndim", 1) == 2 else block
             _db = util.db_of(mono)
@@ -619,6 +691,7 @@ class App:
             util.log(f"麦克风回调：{e!r}", "warn", "audio")
 
     def _loop_block(self, block, rate):
+        """B 链音频回调：算电平、校准噪声，满足总闸才送 B 链分段器。"""
         try:
             if not self.cfg.get("in_on", True):
                 return
@@ -681,6 +754,12 @@ class App:
         return 0.0
 
     def _mem_watch(self):
+        """内存看门狗：软线先卸模型，硬线主动退出交给启动器重启。
+
+        之所以要自己退出，是因为 `MemoryError` 发生时 Python 往往已经无法再分配
+        对象，连写日志都可能失败；提前在硬线处退出，至少还能留下日志并让
+        `run.ps1`/`run.bat` 的循环把进程拉起来。
+        """
         soft = float(self.cfg.get("mem_soft_mb", 900.0))
         hard = float(self.cfg.get("mem_hard_mb", 1500.0))
         peak = 0.0
@@ -724,6 +803,7 @@ class App:
                 util.log(f"内存 {mb:.0f}MB", "info", "mem")
 
     def _tick(self):
+        """低频维护循环：每 2 秒看进程回环，每 5 秒给窗口发 ping 并做保活。"""
         last_ping = 0.0
         last_proc = 0.0
         while not self._stop.is_set():
@@ -806,6 +886,7 @@ class App:
             return False
 
     def ui_stop(self, name):
+        """停掉悬浮球/说话人窗口，并关闭对应的日志文件句柄。"""
         p = self._ui.pop(name, None)
         if p is not None:
             try:
@@ -821,6 +902,7 @@ class App:
                 pass
 
     def ui_state(self, name):
+        """返回一个小窗口的配置开关、PID、是否存活，供 `/api/state` 使用。"""
         p = self._ui.get(name)
         return {"on": bool(self.cfg.get(name + "_on", True)),
                 "pid": int(getattr(p, "pid", 0) or 0),
@@ -828,6 +910,7 @@ class App:
 
     # ================================================================ 浮窗
     def hud_start(self):
+        """启动 Qt 浮窗子进程，并通过 stdin 下发第一帧配置。"""
         self.hud_stop()
         if not self.use_hud:
             return
@@ -857,6 +940,7 @@ class App:
             util.log(f"浮窗起不来：{e!r}", "warn", "hud")
 
     def hud_stop(self):
+        """先发 `quit` 让 Qt 自己收尾，再 `terminate` 兜底。"""
         if self.hud is not None:
             try:
                 self.hud_send({"op": "quit"})
@@ -866,6 +950,7 @@ class App:
             self.hud = None
 
     def hud_send(self, obj):
+        """向浮窗 stdin 写一行 JSON；管道断开就把句柄置空，下次自动重启。"""
         if self.hud is None or self.hud.stdin is None:
             return
         try:
@@ -905,6 +990,7 @@ class App:
                 "max_live": int(self.cfg.get("ocr_max_live", 12))}
 
     def overlay_start(self):
+        """启动 C 链“原文/译文原位浮现”窗口，并下发显示参数。"""
         self.overlay_stop()
         if not self.use_hud or not bool(self.cfg.get("ocr_overlay", True)):
             return
@@ -927,6 +1013,7 @@ class App:
             util.log(f"原位浮现起不来：{e!r}", "warn", "overlay")
 
     def overlay_stop(self):
+        """停止原位浮现窗口。"""
         if self.overlay is not None:
             try:
                 self.overlay_send({"op": "quit"})
@@ -936,6 +1023,7 @@ class App:
             self.overlay = None
 
     def overlay_send(self, obj):
+        """向原位浮现窗口写一行 JSON 协议。"""
         if self.overlay is None or self.overlay.stdin is None:
             return
         try:
@@ -1011,6 +1099,7 @@ class App:
 
     # ---------------------------------------------------------------- 弹幕
     def danmaku_start(self):
+        """启动弹幕窗口；弹幕与浮窗是两条独立的 Qt 子进程。"""
         self.danmaku_stop()
         if not self.use_hud:
             return
@@ -1045,6 +1134,7 @@ class App:
                 "style": str(self.cfg.get("danmaku_style", "card") or "card")}
 
     def danmaku_stop(self):
+        """停止弹幕窗口。"""
         if self.danmaku is not None:
             try:
                 self.danmaku_send({"op": "quit"})
@@ -1054,6 +1144,7 @@ class App:
             self.danmaku = None
 
     def danmaku_send(self, obj):
+        """向弹幕窗口写一行 JSON 协议。"""
         if self.danmaku is None or self.danmaku.stdin is None:
             return
         try:
@@ -1096,6 +1187,7 @@ class App:
 
     # ================================================================ 状态
     def devices(self):
+        """列出音频设备，缓存 4 秒；网页轮询 `/api/state` 时不会每次都枚举 WASAPI。"""
         t, d = self._dev_cache
         if d is not None and time.time() - t < 4.0:
             return d
@@ -1198,9 +1290,11 @@ class App:
         return {"ok": True, "path": p, "text": txt[:6000]}
 
     def state(self):
+        """汇总控制台首屏需要的全部状态（配置、设备、指标、窗口、日志、ASR）。"""
         t0 = [time.time()]
 
         def lap(name):
+            # 每段耗时超过 400 ms 就在日志里点名，避免“控制台越用越卡”查不到源头。
             now = time.time()
             dt = (now - t0[0]) * 1000.0
             t0[0] = now
@@ -1235,6 +1329,7 @@ class App:
         lap("asr")
         logs = util.recent_logs(30)
         lap("logs")
+        # 这个 dict 是网页首屏的唯一数据源；新增字段时同步更新前端读取处。
         return {
             "ok": True, "ver": version.short(), "ver_full": version.full(),
             "frozen": version.frozen(), "pid": os.getpid(),
@@ -1287,12 +1382,14 @@ class App:
         }
 
     def _st_event(self):
+        """把配置和三条链的指标压缩成一条 `st` 事件，供 SSE 客户端增量刷新。"""
         c = cfgmod.clamp_cfg(self.cfg.all())
         segs = self.bus.segs
         self.bus.emit("st", {"cfg": c, "metrics": {k: metrics.summarize(segs, k)
                                                    for k in ("A", "B", "C")}})
 
     def api_metrics(self, send):
+        """一次性返回三条链的汇总指标和最近 50 条字幕段，供 HTTP/SSE 使用。"""
         segs = self.bus.segs
         send({"ok": True, "A": metrics.summarize(segs, "A"),
               "B": metrics.summarize(segs, "B"), "C": metrics.summarize(segs, "C"),
@@ -1373,6 +1470,11 @@ class App:
         return ""
 
     def api_cfg(self, patch):
+        """网页/悬浮球改配置的唯一入口：过滤键、写配置、触发热更新、广播状态。
+
+        这里不直接操作音频/窗口，而是把“哪些键变了”交给 `apply()`，
+        这样所有调用方（网页、快捷键、内部 API）都走同一套副作用。
+        """
         patch = {k: v for k, v in (patch or {}).items() if k in cfgmod.DEFAULTS}
         # 控制台那张「识别方式（默认）」是两条链一起改的快捷方式
         if "asr_engine" in patch:
@@ -1526,6 +1628,11 @@ class App:
         t.start()
 
     def apply(self, changed):
+        """按变更的配置键，触达对应的运行对象。
+
+        关键设计：只处理 `changed` 里出现的键，避免“改一个音量”把所有设备、
+        模型、窗口全部重启一遍。每个分支都尽量幂等，重复调用不会叠加副作用。
+        """
         keys = set(changed)
         if keys & {"out_dev", "mic_dev", "loop_dev", "mon_dev", "mon_on",
                     "pass_on", "pass_gain", "loop_src", "loop_proc"}:
@@ -1648,6 +1755,7 @@ class App:
 
     # ================================================================ 麦克风 / 链
     def set_mic(self, on):
+        """统一的闭麦/开麦入口：写配置、更新总线、通知浮窗、广播状态。"""
         self.cfg.update({"mic_on": bool(on)})
         self.bus.set_mic(on=bool(on))
         self.hud_send({"op": "mic", "on": bool(on)})
@@ -1656,9 +1764,11 @@ class App:
         return {"ok": True, "mic_on": bool(on)}
 
     def api_mic(self, body):
+        """给 HTTP 用的开麦/闭麦；body 不带 `on` 时表示“切换”。"""
         return self.set_mic(bool((body or {}).get("on", not self.cfg.get("mic_on", True))))
 
     def api_chains(self, body):
+        """只允许网页改五个链总闸，防止任意配置键从这条通道混进来。"""
         patch = {k: bool(v) for k, v in (body or {}).items()
                  if k in ("out_on", "in_on", "ocr_on", "asr_on", "mt_on")}
         self.api_cfg(patch)
@@ -1750,6 +1860,7 @@ class App:
         翻译失败**不拿中文顶上去发聊天框**：对面看不懂中文，那等于往外发垃圾。
         """
         body = body or {}
+        # 注意：这里写的是字母 s（r"s+"），不是空白 \s+；本次只补注释，没改行为。
         text = re.sub(r"s+", " ", str(body.get("text") or "")).strip()
         if not text:
             return {"ok": False, "err": "空文本"}
@@ -1839,6 +1950,7 @@ class App:
         return out
 
     def _voice_dir(self):
+        """返回克隆样本目录（`out/voice`），不存在就创建。"""
         p = os.path.join(pathmod.OUT, "voice")
         os.makedirs(p, exist_ok=True)
         return p
@@ -1945,6 +2057,7 @@ class App:
         return {"ok": True, "job": dict(self.voice_job)}
 
     def _voice_clone_worker(self, path, name, model, secs):
+        """后台上传样本、等待云端部署，成功后把新音色写进配置并切过去。"""
         job = self.voice_job if isinstance(self.voice_job, dict) else {}
         try:
             meta = {}
@@ -1988,11 +2101,13 @@ class App:
             util.log("音色克隆失败：%s" % msg[:300], "err", "voice")
 
     def api_voice_job(self, body=None):
+        """查询克隆任务进度；前端每秒轮询一次。"""
         job = self.voice_job if isinstance(self.voice_job, dict) else None
         return {"ok": True, "job": (dict(job) if job else None),
                 "voices": self.voice_list(), "cur": str(self.cfg.get("voice") or "")}
 
     def api_voice_use(self, body):
+        """切换当前音色；只接受 `voice_list()` 里存在的 id。"""
         vid = str((body or {}).get("id") or "").strip()
         if not vid:
             return {"ok": False, "err": "缺 id"}
@@ -2073,6 +2188,7 @@ class App:
         return {"ok": True, "local": ttslocalmod.status(self.cfg)}
 
     def api_tts_test(self, body):
+        """试听一句云端 TTS：合成后默认从 `mon_dev` 播放，并广播结果。"""
         body = body or {}
         text = (body.get("text") or "こんにちは、聞こえてますか。こちらはテストです。").strip()
         lang = body.get("lang") or self.cfg.get("dst_lang", "ja")
@@ -2102,6 +2218,7 @@ class App:
 
     # ================================================================ OCR
     def apply_ocr(self, force: bool = False):
+        """按 `ocr_on`/`in_on` 开停 C 链；`force` 用于模式切换时重建实例。"""
         on = bool(self.cfg.get("ocr_on")) and bool(self.cfg.get("in_on", True))
         if force and self.ocr is not None:
             try:
@@ -2154,6 +2271,7 @@ class App:
         return self.ocr
 
     def api_ocr_region(self, body):
+        """保存框选区域并立即截一张图，返回裁剪图路径给前端预览。"""
         body = body or {}
         if "region" in body:
             r = [int(x) for x in (body.get("region") or [0, 0, 0, 0])][:4]
@@ -2171,6 +2289,7 @@ class App:
         return {"ok": True, "region": self.cfg.get("ocr_region"), "crop": crop}
 
     def _shot_bg(self):
+        """后台执行单帧识别，异常只写日志，不把异常抛回快捷键线程。"""
         try:
             r = self.api_ocr_once({})
             util.log("单帧识别：%s" % (("识别到 %d 行" % int(r.get("lines") or 0))
@@ -2180,6 +2299,7 @@ class App:
             util.log(f"单帧识别异常：{e!r}", "warn", "ocr")
 
     def _pick_bg(self):
+        """后台执行屏幕框选，异常只写日志。"""
         try:
             r = self.api_region_pick({})
             if r.get("ok"):
@@ -2267,6 +2387,7 @@ class App:
         return {"ok": True, "region": phys, "logical": region_logical, "dpr": dpr}
 
     def api_ocr_test(self, body):
+        """用 C 链当前配置做一次完整自检（抓屏→识别→翻译）。"""
         if self.ocr is None:
             self.apply_ocr()
         if self.ocr is None:
@@ -2279,6 +2400,7 @@ class App:
         return r
 
     def api_hud(self, body):
+        """改浮窗参数；`shot=1` 时让浮窗截图并返回可访问的 URL。"""
         body = body or {}
         patch = {k: body[k] for k in ("hud_on", "hud_alpha", "hud_scale", "hud_rows",
                                       "hud_click", "hud_x", "hud_y") if k in body}
@@ -2292,6 +2414,11 @@ class App:
 
     # ================================================================ 退出
     def quit(self):
+        """按“先通知子进程，再停采集/播放，最后关服务”的顺序退出。
+
+        最后用 `os._exit(0)` 而不是正常返回，是为了不让 Qt/PortAudio 的守护线程
+        把进程卡在解释器关闭阶段；所有需要落盘的状态已经在 `cfg.update()` 里写完。
+        """
         util.log("退出中…", "info", "boot")
         self.stopping = True
         try:
@@ -2394,6 +2521,7 @@ class App:
         return ok_all
 
     def run_forever(self):
+        """启动后进入命令行控制循环；没有 TTY 时 `readline()` 返回空，继续等待。"""
         self.start()
         try:
             while True:
@@ -2442,6 +2570,7 @@ def _single_instance():
 
 
 def main(argv):
+    """解析参数、拿单实例锁、构造 `App`，再按 `--selftest` 或常驻模式运行。"""
     rc_child = childmod.run_if_child(argv)
     if rc_child is not None:
         return rc_child
@@ -2450,6 +2579,7 @@ def main(argv):
     use_hud = "--no-hud" not in argv
     use_web = "--no-web" not in argv
     if "--force" not in argv and not _single_instance():
+        # 已有实例时不再起第二个后端，只把已有控制台打开。
         url = "http://127.0.0.1:%d/" % srvmod.PORT
         print("已经有一个 vrdub 在跑了：%s （日志 %s）" % (url, util.OUT))
         try:
