@@ -592,7 +592,7 @@
     if (c === "cloud") return "云端";
     if (c === "local") return "本地（自动挑）";
     if (c === "sv") return "本地 SenseVoice";
-    if (c === "qwen17" || c === "qwen06" || c === "fun") return "本地 GGUF";
+    if (c === "qwen17" || c === "qwen06") return "本地 GGUF";
     return "本地先出 + 云端校正";
   }
 

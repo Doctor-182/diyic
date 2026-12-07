@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""GGUF 系识别引擎（transcribe.cpp）：Qwen3-ASR 1.7B / 0.6B、Fun-ASR-Nano。
+r"""GGUF 系识别引擎（transcribe.cpp）：Qwen3-ASR 1.7B / 0.6B（Fun-ASR 档已弃用，权重已删）。
 
 为什么单独一个模块：这三家都是 GGUF 单文件 + CUDA，走同一套 C 库；而 SenseVoice 是
 onnxruntime（见 asr.py 的 LocalASR），两套运行时互不相干。
@@ -38,7 +38,7 @@ ENGINES = {
                "note": "1.7B 的一半显存，质量掉一档；缺显存时用"},
     "fun": {"name": "Fun-ASR-Nano-Q8", "file": "Fun-ASR-Nano-2512-Q8_0.gguf",
             "backend": "cuda", "vram_mb": 844, "overhead_mb": 420, "detect": False,
-            "note": "最快但不出标点、只有 3 个语种，日语偶尔听成中文"},
+            "note": "已弃用：最快但不出标点、日语偶尔听成中文；权重已删，下拉里选不到，仅留兼容旧配置"},
 }
 
 _LANG_HINT = {"ja": "ja", "zh": "zh", "en": "en", "ko": "ko", "yue": "yue"}

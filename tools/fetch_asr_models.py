@@ -7,14 +7,14 @@ PyPI 上没有 cublas 的 win 轮子；模型也不在 pip 里。所以这里手
 用法（一律走项目根；Windows 上建议用 scripts\下载识别模型.bat）：
 
   python tools\fetch_asr_models.py --check        # 只检查，不下载（默认）
-  python tools\fetch_asr_models.py --download     # 下三个 gguf → models\asr\
+  python tools\fetch_asr_models.py --download     # 下两个 gguf → models\asr\
   python tools\fetch_asr_models.py --runtime      # 下 transcribe_cpp 两个轮子 → .pylibs\
   python tools\fetch_asr_models.py --all          # 两样都做
 
 网络：国内直连 huggingface 会 reset，加 --proxy http://127.0.0.1:2080；
 或 --mirror https://hf-mirror.com（镜像不需要代理，但本项目实测 2.2 MB/s < 代理 10 MB/s）。
 
-体积账单：qwen17 1.41 GB + qwen06 0.79 GB + fun 0.83 GB = 3.03 GB；
+体积账单：qwen17 1.41 GB + qwen06 0.79 GB = 2.2 GB（Fun-ASR 档已弃用，不再下）；
 运行库两个轮子 248.7 MB，解包后 .pylibs 里约 1.03 GB。
 """
 import argparse
@@ -37,7 +37,6 @@ GH = "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.5.0"
 GGUF = [
     ("qwen17", "handy-computer/Qwen3-ASR-1.7B-gguf", "Qwen3-ASR-1.7B-Q5_K_M.gguf", 1447),
     ("qwen06", "handy-computer/Qwen3-ASR-0.6B-gguf", "Qwen3-ASR-0.6B-Q8_0.gguf", 811),
-    ("fun", "handy-computer/Fun-ASR-Nano-2512-gguf", "Fun-ASR-Nano-2512-Q8_0.gguf", 850),
 ]
 
 WHEELS = [
@@ -113,7 +112,7 @@ def check():
         print("\n缺：%s" % "、".join(miss))
         print("装法：python tools\\fetch_asr_models.py --all --proxy http://127.0.0.1:2080")
     else:
-        print("\n全部就绪。控制台里把「识别」下拉切到 Qwen3-1.7B / Qwen3-0.6B / Fun-ASR-Nano 即可。")
+        print("\n全部就绪。控制台里把「识别」下拉切到 Qwen3-1.7B / Qwen3-0.6B 即可。")
     return not miss
 
 
@@ -155,7 +154,7 @@ def download_runtime(proxy=""):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="装 GGUF 识别档（qwen17 / qwen06 / fun）")
+    ap = argparse.ArgumentParser(description="装 GGUF 识别档（qwen17 / qwen06；fun 已弃用）")
     ap.add_argument("--check", action="store_true", help="只检查（默认）")
     ap.add_argument("--download", action="store_true", help="下 gguf 模型")
     ap.add_argument("--runtime", action="store_true", help="下 transcribe_cpp 运行库")

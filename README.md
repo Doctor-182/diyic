@@ -28,7 +28,7 @@ scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解�
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
 tools/dev/        一次性探针（调试记录，随时可删）
 tests/            真值表：回声判定、云端优先、语言闸、翻译质量
-models/           本地模型（权重不入库，见 tools/fetch_models.py）
+models/           本地模型（权重不入库，放入方法与校验见 models/README.md）
 docs/             架构、协议、部署、UI、选型与路线图
 ```
 
@@ -171,15 +171,15 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 云端引擎下**投机识别不占链线程**（后台线程 + 同时只跑一条 + 最小间隔 asr_spec_gap 1.5 s + 单次超时 asr_spec_timeout 6 s），所以收尾永远不会被投机挡住：实测云端对 5–11 s 的长段/唱歌会飘到 6–19 s，串行跑就会把后面每句都堵死。
 系统卡里那条「识别方式（两条链一起改）」是快捷方式，等价于同时改两个。
 
-### 本地 GGUF 三档 + sv 档：真·离线、自带标点（可选），带显存看门
+### 本地 GGUF 两档 + sv 档：真·离线、自带标点（可选），带显存看门
 
-云端慢、SenseVoice 不带标点也不判语种，所以除了「本地 /hybrid / 云端」，两条链的「识别」下拉里还多了三个**本地大模型档**。它们靠 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)（ggml，CUDA/Vulkan）跑 GGUF 量化模型，控制台里选一下、下一段就换过去：
+云端慢、SenseVoice 不带标点也不判语种，所以除了「本地 /hybrid / 云端」，两条链的「识别」下拉里还多了**本地大模型档**（Qwen3-ASR 1.7B / 0.6B；原来的 Fun-ASR 档已弃用——它对日语会说成中文、也不带标点，权重已删）。它们靠 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)（ggml，CUDA/Vulkan）跑 GGUF 量化模型，控制台里选一下、下一段就换过去：
 
 | 档（`asr_engine_*`） | 模型 | 体积 | 显存 | 实测单段 | 语种判定 | 标点 |
 |---|---|---|---|---|---|---|
 | `qwen17` | Qwen3-ASR-1.7B Q5_K_M | 1447 MB | 1441 MiB | 269–484 ms | 有 | 有 |
 | `qwen06` | Qwen3-ASR-0.6B Q8_0 | 811 MB | 805 MiB | 354 ms（p50） | 有 | 有 |
-| `fun` | Fun-ASR-Nano-2512 Q8_0 | 850 MB | 844 MiB | 386 ms（p50） | 无（要自己给语种） | **无** |
+| `fun`（已弃用） | Fun-ASR-Nano-2512 Q8_0 | 850 MB | 844 MiB | 386 ms（p50） | 无（要自己给语种） | **无** |
 | `sv` | SenseVoice-Small int8（就是那个兜底引擎） | 228 MB | **0** | 147 ms（p50） | 有（token） | 无 |
 
 `sv` 是给「显存不够 / 就是要最省」准备的显式档位：选了它，ASR 不再挑档、不兜云端，**并立刻把 GGUF 模型卸掉**（显存还回 1.4 GB）。它不是新模型，就是把一直在跑的那个 SenseVoice 从「隐形兜底」变成「可以主动选」。
@@ -491,30 +491,33 @@ scripts\检查环境.bat   真调一次识别 / 翻译 / 合成，写 out/selfte
 scripts\评测.bat       设备闭环 + 延迟评测，写 out/bench.md
 scripts\延迟报表.bat   各阶段延迟均值/p50/p90（跑一段之后用它扒数据）
 vrdub/
-  app.py             总装：音频、三条链、周期任务、HTTP 路由回调
-  server.py          127.0.0.1:8899 的 HTTP + SSE
-  cfg.py             所有配置项与边界（含 data/settings.json 持久化）
-  audio.py           WASAPI 采集/播放、混音环、duck、设备热切换
-  vad.py             端点检测：投机 / 收尾 / 强切 三个出口 + 能量闸
-  asr.py             本地 SenseVoice + 云端 qwen-audio-3.0-asr（混合，谁快用谁）
-  asr_gguf.py        GGUF 三档（Qwen3-ASR 1.7B/0.6B、Fun-ASR-Nano）：换档独占、CUDA/Vulkan
-  mt.py              翻译（SSE 流式，子句切分，语速映射）
-  persona.py         人设卡 + 保真硬约束 + 上下文拼装
-  voices.py          音色克隆（样本转码 / 上传 / 训练轮询 / 本地音色表）
-  tts.py             qwen-audio-3.0-tts-plus（SSE 收 PCM，24 kHz）
-  chains.py          A/B/C 三条链的状态机（真 e2e、整句重译、回声拦截）
-  ocr.py             屏幕 OCR 链（C 链）+ 区域框选
-  speaker.py         段级声纹 + 在线聚类 + 名单存档（B 链分人）
-  hud.py             Qt 浮窗（鼠标穿透、置顶、半透、闭麦角标）
-  ball.py            桌面悬浮球：改语言/设备、打一句中文发 chatbox（可选念出来）
-  spkui.py           说话人窗口：起名、删人、门限/合并/最多几人热调
-  uiapi.py           Qt 窗口轮询后端的小工具（get/post + 信号）
-  net.py             云端 HTTP：借出即独占的连接池
+  app.py             总装：设备绑定、三条链、周期任务、HTTP 路由回调
+  server.py net.py   127.0.0.1:8899 的 HTTP + SSE；云端端点客户端（借出即独占连接池）
+  cfg.py paths.py    配置项与边界（含 settings.json 持久化）；用户目录/程序目录策略
+  bus.py metrics.py  事件总线；各阶段延迟埋点（p50/p90 就出自这里）
+  audio/io.py        WASAPI 采集/播放、混音环、duck、设备热切换
+  audio/vad.py       端点检测：投机 / 收尾 / 强切 三个出口 + 能量闸
+  audio/procloop.py  VRChat 进程回环采集（不占设备，只听那个进程）
+  engines/asr/       识别：本地 SenseVoice、云端 qwen-audio、anime-whisper、GGUF 两档
+  engines/tts/       tts-plus 合成（SSE 收 PCM，24 kHz）、本地 TTS、音色克隆
+  engines/ocr/       C 链：截屏 → PP-OCRv4 双模型路由 → 原位气泡（默认封存）
+  engines/mt.py      翻译（SSE 流式，子句切分，语速映射）
+  engines/speaker.py 段级声纹 + 在线聚类 + 名单存档（B 链分人）
+  pipeline/chains.py A/B/C 三条链的状态机（真 e2e、整句重译、回声拦截）
+  pipeline/persona.py pipeline/corpus.py  人设卡与保真硬约束；本地语料
+  ui/hud.py          Qt 浮窗（鼠标穿透、置顶、半透、闭麦角标）
+  ui/ball.py         桌面悬浮球：改语言/设备、打一句中文发 chatbox（可选念出来）
+  ui/danmaku.py      弹幕窗
+  ui/spkui.py        说话人窗口：起名、删人、门限/合并/最多几人热调
+  ui/overlay.py ui/picker.py  字幕叠层；区域框选
+  ui/uiapi.py        Qt 窗口轮询后端的小工具（get/post + 信号）
+  bridge/osc.py bridge/hotkey.py  VRChat 聊天框写入；全局热键（CapsLock 闭麦）
   web/               网页控制台（原生 JS，无框架，断网可用）
 docs/PROTOCOL.md     接口契约（全部路由 + SSE + 段 schema）
 docs/音频事件与断句.md  SenseVoice 的 AED/SER 实测、断句方案取舍、复现命令
 docs/识别引擎.md     引擎选型、三档 GGUF、实测数字（选型只信这里）
-models/              本地模型：sensevoice/、ocr/
+models/              本地模型：sensevoice/、ocr/、spk/、asr/、anime-whisper-ct2-int8/
+                    权重不入库，缺什么怎么补见 models/README.md
 tools/               开发期探针（mt_quality / tts_micro / live_loop / ocr_probe …）
 tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用子密钥打你的网关
 out/                 自检报告、评测报告、截图、录音、日志
@@ -533,7 +536,7 @@ out/                 自检报告、评测报告、截图、录音、日志
 6. **C 链（屏幕 OCR）还没做好**：链路是通的（框选→截图→识别→翻译→浮窗原文），但只在小窗口截图上验证过；跟着画面变化连续识别、原文浮回原位、多语种切换、游戏内 HUD 遮挡都还没调稳。所以默认 **`ocr_on=false`**。现状与缺口记在 `docs/待修清单.md` 第 4 条。
 7. **音色克隆还不完善**：录音→转码→上传→训练轮询→切音色这条链能跑通，但样本处理只做了「下混 + 24 kHz 重采样 + 峰值归一（上限 +30 dB）」，没有降噪、没有静音裁边、没有多段拼接；克隆音色在长句/情绪句上的稳定性也没做过主观评测。另外**套餐 key 不支持音色复刻模型**（HTTP 404 `Model not exist.`），会自动转按量 key，没配按量 key 就会失败。
 8. **没有托盘、没有自更新**：退出就是关掉后端；升级要重新下安装包（配置和日志在用户目录，不会丢）。
-9. **GGUF 三档默认不在安装包里**：运行库（transcribe_cpp + CUDA 版 DLL）1.0 GB、三个模型 3.1 GB，全塞进去安装包会从 264 MB 涨到 1.5 GB 以上，所以默认只装 SenseVoice（252 MB）。要用 Qwen3-ASR / Fun-ASR：跑一次 `python tools\fetch_asr_models.py --all`，或者自建时用 `tools\build_exe.py --with-gguf`。另外 **CUDA 版本吃显存档位**：1.7B 常驻 1441 MiB，VRChat 自己在 8 GB 卡上已经占 4.4–4.6 GB，切之前先看一眼控制台「系统」卡里的显存。
+9. **GGUF 档默认不在安装包里**：运行库（transcribe_cpp + CUDA 版 DLL）1.0 GB、两个模型 2.2 GB，全塞进去安装包会从 264 MB 涨到 1.5 GB 以上，所以默认只装 SenseVoice（252 MB）。要用 Qwen3-ASR：跑一次 `python tools\fetch_asr_models.py --all`（脚本不再下已弃用的 Fun-ASR），或者自建时用 `tools\build_exe.py --with-gguf`。另外 **CUDA 版本吃显存档位**：1.7B 常驻 1441 MiB，VRChat 自己在 8 GB 卡上已经占 4.4–4.6 GB，切之前先看一眼控制台「系统」卡里的显存。
 10. **一次只能驻留一个 GGUF 档**（这是设计，不是缺陷）：切档要重新载入，1.7B 约 2.8 s，期间那一段识别走本地 SenseVoice 兜底。
 
 ---

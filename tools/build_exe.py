@@ -55,7 +55,6 @@ MODEL_FILES = [
 GGUF_FILES = [
     "Qwen3-ASR-1.7B-Q5_K_M.gguf",
     "Qwen3-ASR-0.6B-Q8_0.gguf",
-    "Fun-ASR-Nano-2512-Q8_0.gguf",
 ]
 
 HIDDEN = [
