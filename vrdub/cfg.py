@@ -343,6 +343,16 @@ class Cfg:
         os.makedirs(os.path.dirname(path), exist_ok=True)
         os.makedirs(OUT, exist_ok=True)
         self._read()
+        # 读回来先过一遍 clamp：磁盘上的脏值（空音色、越界数字）在内存里拉回边界，
+        # 修过的立刻写回磁盘，免得每次启动都踩同一个坑（空音色会让云端 TTS 每句都 400）。
+        try:
+            fixed = clamp_cfg(self._d)
+            diff = {k: v for k, v in fixed.items() if self._d.get(k) != v}
+            if diff:
+                self._d.update(diff)
+                self.save()
+        except Exception:
+            pass
         # 密钥 / 端点
         self.key = self.env.get("DASHSCOPE_TOKENPLAN_KEY", "")
         # 端点可换：填 https://xxx/ 或只填域名都行（这里的值是套餐端点默认地址，不含任何密钥）
@@ -517,6 +527,12 @@ def clamp_cfg(d: dict) -> dict:
                         "model": str(it.get("model") or "")[:60],
                         "ts": float(it.get("ts") or 0.0)})
         d["voices_custom"] = out[:24]
+    # 音色不能为空：云端 TTS 收到空 voice 直接回 400「Request voice is invalid!」，
+    # 现象是每句话都合成失败、字幕照出、听起来像网络挂了。空值一律回到默认 t3。
+    # 只在调用方真带了 voice 键时处理（clamp_cfg 也会被喂局部 dict）。
+    if "voice" in d:
+        _v = str(d.get("voice") or "").strip()
+        d["voice"] = _v or DEFAULTS["voice"]
     if d.get("voice_clone_endpoint") not in ("auto", "plan", "payg"):
         d["voice_clone_endpoint"] = "auto"
     _vcm = str(d.get("voice_clone_model") or "").strip()

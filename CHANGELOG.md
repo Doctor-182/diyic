@@ -101,3 +101,10 @@
 - 依赖与模型路径全部相对程序目录，不再引用任何本机绝对路径。
 - 启动脚本统一走 `scripts\_env.bat` 探测解释器（VRDUB_PYTHON → .runtime → py -3.12 → python）。
 - 日志 8 MB × 1 份自动轮转；单实例文件锁；内存看门狗（900 MB 放模型 / 1500 MB 自杀重启）。
+
+# 2026-12-07 · 空音色不再让 TTS 每句都 400
+### 修正（空音色 = 每句都 400）
+- **现象**：12-07 21:32 起 A 链每句话都失败，日志里是云端 TTS 回的 InvalidParameter + Request voice is invalid!；字幕照出、听起来像网络挂了，其实是 settings.json 里 voice 为空字符串
+- **三道防线**：Cfg._read() 读完立刻过 clamp_cfg（空/纯空白音色回落默认 t3，且把修好的值写回磁盘）；Synth._body() 发请求前再兜一层（参数空 → 配置音色 → VOICE_T3）；/api/cfg 收到空音色补丁直接丢弃，不写进配置
+- **真值表** tests/test_voice_guard.py 8 项全过（空串 / 纯空白 / 合法 id / 局部 dict 不硬塞 / 请求体三层兜底）；全量 24 个脚本 23 通，唯一失败是 test_gguf_engine 的显存环境（空 1030 MiB 装不下 qwen17）
+

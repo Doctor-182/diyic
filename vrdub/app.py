@@ -1514,6 +1514,9 @@ class App:
 
     def api_cfg(self, patch):
         patch = {k: v for k, v in (patch or {}).items() if k in cfgmod.DEFAULTS}
+        # 空音色等于没音色（云端 400），前端误传空串时宁可不改，也别把空值写进配置
+        if "voice" in patch and not str(patch.get("voice") or "").strip():
+            patch.pop("voice", None)
         # 控制台那张「识别方式（默认）」是两条链一起改的快捷方式
         if "asr_engine" in patch:
             for k in ("asr_engine_a", "asr_engine_b"):

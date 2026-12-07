@@ -10,6 +10,7 @@ import base64
 import time
 
 from ... import util
+from ...cfg import VOICE_T3
 from . import local as tts_local
 
 PATH = "/api/v1/services/audio/tts/SpeechSynthesizer"
@@ -28,6 +29,10 @@ class Synth:
         text = util.clean_translation(util.strip_anno(text or ""))
         if not text.strip():
             raise ValueError("空文本不给合成")
+        # 音色兜底（第三道）：调用方传空串时不许把 {"voice": ""} 发出去，
+        # 否则云端一律 400 InvalidParameter，整条链每句都失败。
+        voice = (str(voice or "").strip()
+                 or str(self.cfg.get("voice") or "").strip() or VOICE_T3)
         spoken = text if not tags else (" ".join(tags) + " " + text)
         inp = {"text": spoken, "voice": voice, "format": "pcm", "sample_rate": 24000,
                "language_hints": [lang]}
