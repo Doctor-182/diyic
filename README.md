@@ -16,22 +16,21 @@
 ```
 vrdub/            程序本体（一个包，一条进程起全部）
   app.py          装配与生命周期：设备绑定、子进程、HTTP 服务、看门狗
-  chains.py       A/B 两条链的调度核心（分句、投机识别、排队、回声判定）
-  asr*.py         识别：本地 SenseVoice / 云端 qwen-audio / anime-whisper 备选
-  mt.py tts.py    翻译（流式子句）与合成（套餐 tts-plus，克隆音色 t3）
-  ocr*.py         C 链：GDI 截屏 → PP-OCRv4 双模型路由 → 原位气泡
-  hud.py danmaku.py   浮窗与弹幕（独立 Qt 进程，抓屏不可见）
-  paths.py cfg.py     路径策略与配置（用户目录 / 热改 / 迁移）
-  server.py bus.py    标准库 HTTP + SSE，单机只绑 127.0.0.1:8899
+  core/           路径、配置、事件总线、HTTP 连接池、指标、显存
+  pipeline/       A/B 两条链的调度核心（分句、投机识别、排队、回声判定）
+  asr/            识别：本地 SenseVoice / 云端 qwen-audio / anime-whisper 备选
+  text/ tts/      翻译（流式子句）与合成（套餐 tts-plus，克隆音色 t3）
+  vision/         C 链：GDI 截屏 → PP-OCRv4 双模型路由 → 原位气泡
+  ui/             浮窗、弹幕、悬浮球、说话人窗口（独立 Qt 进程）
+  runtime/        标准库 HTTP + SSE、子进程入口、热键、OSC
 work-vrc-diyic-frontend/
   web/            控制台（纯静态，无构建步骤）
   openapi/        接口文档与 api2doc 启动器
 scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
-tools/dev/        一次性探针（调试记录，随时可删）
 tests/            真值表：回声判定、云端优先、语言闸、翻译质量
 models/           本地模型（权重不入库，见 tools/fetch_models.py）
-docs/             架构、协议、部署、UI、选型与路线图
+docs/             内容分析、工艺排查、链路追踪、快速使用、接口文档
 ```
 
 ---
@@ -148,7 +147,7 @@ docs/             架构、协议、部署、UI、选型与路线图
 
 1. **克隆音色不用退化成一次性进程**：`llama-server` 的启动参数确实没有 `--tts-speaker-file`，但 `POST /tts` 支持按请求传 `speaker_ref_b64` + `speaker_ref_text`（本机构建 build 12835 实测）。所以默认路线是**常驻服务**（`tts_local_server=true`，端口 9933）：模型只载入一次，之后每句 1.15–3.43 s。
 2. `llama-tts.exe` CLI 留作兜底：常驻服务起不来才会用，**每句一个新进程**，光载入约 4.6 s（冷读盘 28–34 s）。切引擎/关开关/退出时会把它收掉（后端重启后成了孤儿也能按端口找回来收掉）。
-3. 默认参数是陷阱：`-c 0` 时 vocoder 一项要 8.8 s（整句 59 s）。精简档写死在 `vrdub/tts_local.py` 的 `build_cmd()` / `server_args()` 里，别在别处再拼一遍。
+3. 默认参数是陷阱：`-c 0` 时 vocoder 一项要 8.8 s（整句 59 s）。精简档写死在 `vrdub/tts/tts_local.py` 的 `build_cmd()` / `server_args()` 里，别在别处再拼一遍。
 
 参考样本怎么来的：`01_t3_上传素材_五素材按SNR_28.40s.wav`（24 kHz / 28.4 s）按静音切成 7 段，取第 3 段 **6.25 s / −18 dBFS**（有起伏、不像念稿）；文本由 SenseVoice 与 Qwen3-ASR-1.7B **逐字一致**才敢用。样本落在 `%LOCALAPPDATA%\VRDub\config\voice\ref.wav` + `ref.txt`，换样本可以 `POST /api/tts_local {"action":"set","ref":"<wav>","text":"<参考文本>"}`，或直接替换这两个文件。
 
@@ -199,7 +198,7 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 
 `qwen17` 在 10 段唱段里有 **6 段直接写成英文或罗马字**：`Don't let them get you.` / `I finally found you, and I'm here now.` / `Muli tai, kikomeru.` / `But you.` / `The world will it ever reach?`，还有 1 段解码自重复（828 ms 整段丢）。**字幕里蹦英文、再被翻译成英文腔中文，比「听不清」更糟**，所以加了守卫：
 
-> **语种漂移守卫**（`vrdub/asr.py`）：GGUF 档出字后先过 `util.lang_ok()`（ja 要假名 ≥15%、zh 要汉字 ≥45% 且假名 ≤10% 且拉丁 ≤55%），不对就用 SenseVoice 重听；重听结果语种正确就换掉，engine 记 `local(漂移)`；本地也漂就保留原结果，**绝不变成空字幕**。判据在 194 段极端素材上拦下 **107/117 段坏输出、误杀 0 段**（见下一节）。真值表 `tests/test_drift_guard.py`（7 组 18 项）。
+> **语种漂移守卫**（`vrdub/asr/asr.py`）：GGUF 档出字后先过 `util.lang_ok()`（ja 要假名 ≥15%、zh 要汉字 ≥45% 且假名 ≤10% 且拉丁 ≤55%），不对就用 SenseVoice 重听；重听结果语种正确就换掉，engine 记 `local(漂移)`；本地也漂就保留原结果，**绝不变成空字幕**。判据在 194 段极端素材上拦下 **107/117 段坏输出、误杀 0 段**（见下一节）。真值表 `tests/test_drift_guard.py`（7 组 18 项）。
 
 另外 Fun 会把 `/sil` 当正文吐出来（`012032` → 整段只有 `/sil`），`asr_gguf.tidy()` 现在清掉这类标记，`silly`、`すし` 不误伤。
 
@@ -207,7 +206,7 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 
 抽 30 段会骗人。这一窗是最极端的一段：连续 KTV 直播，**157/194 段 ≥6 s、121 段 ≥−20 dBFS**；云端自己都听不出 **40 段（21%）**（空返回最多重试 5 次），只有 154 段能算 CER。所以看**中位数**和**坏输出**，别看均值。
 
-> **口径红线：GGUF 档必须带 language 提示。** 第一版脚本漏传（bench3.Engine.run 只传 task/timestamps），1.7B 因此整段整段吐英文——那是**测量错误**，不是模型缺陷。生产路径 vrdub/asr_gguf.transcribe() 一直是「先按 _LANG_HINT 传 ja，模型不吃才退回自动」，asr_gguf_hint 默认 auto。补测 language=ja 后同一批素材：1.7B 中位 CER **100% → 36.4%**、整句全对 **23 → 34**、英漂 **97 → 2**、p50 **268 → 158 ms**。下表全部是带提示的生产口径。
+> **口径红线：GGUF 档必须带 language 提示。** 第一版脚本漏传（bench3.Engine.run 只传 task/timestamps），1.7B 因此整段整段吐英文——那是**测量错误**，不是模型缺陷。生产路径 vrdub/asr/asr_gguf.transcribe() 一直是「先按 _LANG_HINT 传 ja，模型不吃才退回自动」，asr_gguf_hint 默认 auto。补测 language=ja 后同一批素材：1.7B 中位 CER **100% → 36.4%**、整句全对 **23 → 34**、英漂 **97 → 2**、p50 **268 → 158 ms**。下表全部是带提示的生产口径。
 
 | 模型 | 中位 CER | 均 CER | 整句全对 | 空段 | 英漂 | p50 / p90 ms |
 |---|---|---|---|---|---|---|
@@ -241,7 +240,7 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 
 #### 显存看门：装不下的档不许切
 
-换到一个装不下的档，后果不是「慢一点」：CUDA 分配失败会连带 VRChat 掉帧甚至闪退，而换档逻辑是「先卸旧的再载新的」——旧模型一卸、新模型装不进去，两条链就一起哑了。所以在真正动模型之前先算账（`vrdub/vram.py` + `asr_gguf.fits()`）：
+换到一个装不下的档，后果不是「慢一点」：CUDA 分配失败会连带 VRChat 掉帧甚至闪退，而换档逻辑是「先卸旧的再载新的」——旧模型一卸、新模型装不进去，两条链就一起哑了。所以在真正动模型之前先算账（`vrdub/core/vram.py` + `asr_gguf.fits()`）：
 
 | 档 | 权重 | 运行库/上下文 | 真正要 | 加 256 MiB 余量 |
 |---|---|---|---|---|
@@ -262,7 +261,7 @@ B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对�
 
 Qwen3-ASR 的输出协议是「先写一句 `language Japanese<asr_text>` 再写正文」——语种判定是它自回归的**第一个产物**，没有概率、不许反悔。所以我们钉一个提示，等于替它做了这个决定；钉错整句就换语种。411 段真实社交语料里：日语 343、中文 53、英语 **1**、其它 10、空 4 —— 主矛盾从来不是 ja vs en，而是 **ja vs zh**：钉 ja 时中文段会被**整句翻成日语**（`这里有别人的声音…` → `ここに別の人たちの声が聞こえます。`），中文段 CER 50.0% → 换成 zh 提示后 3.1%。
 
-落地做法（`vrdub/asr.py` 的 `_lid_start` / `_lid_wait`）：解码的同时在旁路线跑一次 SenseVoice 的语种头（`LocalASR.lid()`，同一套 fbank/LFR/CMVN，`language=auto`，只读 `<|xx|>` 那个 token）。正常段**并行、零额外等待**；只有判定要换语种时才多跑一遍（~350 ms GPU）。
+落地做法（`vrdub/asr/asr.py` 的 `_lid_start` / `_lid_wait`）：解码的同时在旁路线跑一次 SenseVoice 的语种头（`LocalASR.lid()`，同一套 fbank/LFR/CMVN，`language=auto`，只读 `<|xx|>` 那个 token）。正常段**并行、零额外等待**；只有判定要换语种时才多跑一遍（~350 ms GPU）。
 
 | 探测说 | 200 段实测 | 怎么用 |
 |---|---|---|
@@ -373,7 +372,7 @@ CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库�
 
 ### 引擎怎么选：注册表 + 机器条件（换机器不改代码）
 
-这个项目要能搬到别人机器上跑，所以「用哪个模型」不写在代码里，写在 [vrdub/asr_engines.py](vrdub/asr_engines.py) 的规格表里。每条引擎声明：支持哪些语言、多大、要多少显存/内存/几核、实测延迟区间、实测质量分、能不能离线。
+这个项目要能搬到别人机器上跑，所以「用哪个模型」不写在代码里，写在 [vrdub/asr/asr_engines.py](vrdub/asr/asr_engines.py) 的规格表里。每条引擎声明：支持哪些语言、多大、要多少显存/内存/几核、实测延迟区间、实测质量分、能不能离线。
 
 选档规则（`asr_engines.pick(lang)`）：
 
@@ -474,27 +473,16 @@ scripts\评测.bat       设备闭环 + 延迟评测，写 out/bench.md
 scripts\延迟报表.bat   各阶段延迟均值/p50/p90（跑一段之后用它扒数据）
 vrdub/
   app.py             总装：音频、三条链、周期任务、HTTP 路由回调
-  server.py          127.0.0.1:8899 的 HTTP + SSE
-  cfg.py             所有配置项与边界（含 data/settings.json 持久化）
-  audio.py           WASAPI 采集/播放、混音环、duck、设备热切换
-  vad.py             端点检测：投机 / 收尾 / 强切 三个出口 + 能量闸
-  asr.py             本地 SenseVoice + 云端 qwen-audio-3.0-asr（混合，谁快用谁）
-  asr_gguf.py        GGUF 三档（Qwen3-ASR 1.7B/0.6B、Fun-ASR-Nano）：换档独占、CUDA/Vulkan
-  mt.py              翻译（SSE 流式，子句切分，语速映射）
-  persona.py         人设卡 + 保真硬约束 + 上下文拼装
-  voices.py          音色克隆（样本转码 / 上传 / 训练轮询 / 本地音色表）
-  tts.py             qwen-audio-3.0-tts-plus（SSE 收 PCM，24 kHz）
-  chains.py          A/B/C 三条链的状态机（真 e2e、整句重译、回声拦截）
-  ocr.py             屏幕 OCR 链（C 链）+ 区域框选
-  speaker.py         段级声纹 + 在线聚类 + 名单存档（B 链分人）
-  hud.py             Qt 浮窗（鼠标穿透、置顶、半透、闭麦角标）
-  ball.py            桌面悬浮球：改语言/设备、打一句中文发 chatbox（可选念出来）
-  spkui.py           说话人窗口：起名、删人、门限/合并/最多几人热调
-  uiapi.py           Qt 窗口轮询后端的小工具（get/post + 信号）
-  net.py             云端 HTTP：借出即独占的连接池
-docs/PROTOCOL.md     接口契约（全部路由 + SSE + 段 schema）
-docs/音频事件与断句.md  SenseVoice 的 AED/SER 实测、断句方案取舍、复现命令
-docs/识别引擎.md     引擎选型、三档 GGUF、实测数字（选型只信这里）
+  core/              配置、路径、事件总线、指标、显存、HTTP 连接池
+  pipeline/          A/B/C 三条链的状态机、延迟评测
+  audio/             WASAPI 采集/播放、进程回环、VAD、声纹分人
+  asr/               本地 SenseVoice、云端 qwen-audio、GGUF 三档、日语精修
+  text/              流式翻译、人设与硬约束
+  tts/               云端合成、本地常驻合成、音色克隆
+  vision/            屏幕 OCR 链、截屏、原位气泡、区域框选
+  ui/                浮窗、弹幕、悬浮球、说话人窗口
+  runtime/           HTTP + SSE、子进程入口、热键、OSC、窗口客户端
+docs/               001 内容分析、002 工艺排查、003 链路追踪、004 快速使用、005 接口文档
 models/              本地模型：sensevoice/、ocr/
 tools/               开发期探针（mt_quality / tts_micro / live_loop / ocr_probe …）
 tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用子密钥打你的网关
@@ -511,7 +499,7 @@ out/                 自检报告、评测报告、截图、录音、日志
 4. **C 链依赖屏幕**：分辨率或 UI 缩放变了要重新框选（F5）；日文假名小写（っゃゅょ）靠词表后处理纠正，不是 100% 准。
    韩/俄/泰这类字符集本地没有字库，走视觉抄字（慢 0.6–1.0 s）；框选范围里如果混进了别的窗口文字，它也会一起翻——框小一点更干净。
 5. **单机单实例**：PortAudio 全局单例，不要同时开两个后端进程。
-6. **C 链（屏幕 OCR）还没做好**：链路是通的（框选→截图→识别→翻译→浮窗原文），但只在小窗口截图上验证过；跟着画面变化连续识别、原文浮回原位、多语种切换、游戏内 HUD 遮挡都还没调稳。所以默认 **`ocr_on=false`**。现状与缺口记在 `docs/待修清单.md` 第 4 条。
+6. **C 链（屏幕 OCR）还没做好**：链路是通的（框选→截图→识别→翻译→浮窗原文），但只在小窗口截图上验证过；跟着画面变化连续识别、原文浮回原位、多语种切换、游戏内 HUD 遮挡都还没调稳。所以默认 **`ocr_on=false`**。现状与缺口记在 `work-vrc-diyic-backend/temp/待修清单.md` 第 4 条。
 7. **音色克隆还不完善**：录音→转码→上传→训练轮询→切音色这条链能跑通，但样本处理只做了「下混 + 24 kHz 重采样 + 峰值归一（上限 +30 dB）」，没有降噪、没有静音裁边、没有多段拼接；克隆音色在长句/情绪句上的稳定性也没做过主观评测。另外**套餐 key 不支持音色复刻模型**（HTTP 404 `Model not exist.`），会自动转按量 key，没配按量 key 就会失败。
 8. **没有托盘、没有自更新**：退出就是关掉后端；升级要重新下安装包（配置和日志在用户目录，不会丢）。
 9. **GGUF 三档默认不在安装包里**：运行库（transcribe_cpp + CUDA 版 DLL）1.0 GB、三个模型 3.1 GB，全塞进去安装包会从 264 MB 涨到 1.5 GB 以上，所以默认只装 SenseVoice（252 MB）。要用 Qwen3-ASR / Fun-ASR：跑一次 `python tools\fetch_asr_models.py --all`，或者自建时用 `tools\build_exe.py --with-gguf`。另外 **CUDA 版本吃显存档位**：1.7B 常驻 1441 MiB，VRChat 自己在 8 GB 卡上已经占 4.4–4.6 GB，切之前先看一眼控制台「系统」卡里的显存。
@@ -581,6 +569,6 @@ run.bat
 
 **安装包里没有什么**：任何密钥。装完第一次开要填一次 key（网页控制台底部「密钥」卡，粘贴 + 保存 → 自动写进 `%LOCALAPPDATA%\VRDub\config\.env.local` 并当场自检 HTTP 200）。
 
-**子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker` 都是同一个 `VRDub.exe --child <名字>` 再进来一次（`vrdub/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
+**子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker` 都是同一个 `VRDub.exe --child <名字>` 再进来一次（`vrdub/runtime/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
 
 **改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就 `run.bat` 跑源码，两条路共用同一套用户目录。

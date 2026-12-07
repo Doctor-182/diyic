@@ -2,7 +2,8 @@
 """OSC chatbox 自测：本机 UDP 端口收包，检查编码、限速、截断。"""
 import socket, sys, time
 sys.path.insert(0, "D:/vrc无言势")
-from vrdub import cfg as cfgmod, osc as oscmod
+from vrdub.core import cfg as cfgmod
+from vrdub.runtime import osc as oscmod
 
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 9001
 s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

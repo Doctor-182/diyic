@@ -6,7 +6,7 @@ import { META } from "./routes.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const BACKEND = path.resolve(process.env.VRDUB_BACKEND || path.join(HERE, "..", "..", "work-vrc-diyic-backend"));
-const SERVER = path.join(BACKEND, "vrdub", "server.py");
+const SERVER = path.join(BACKEND, "vrdub", "runtime", "server.py");
 const OUT = path.join(HERE, "openapi.json");
 
 function routeLines(src, startName, endName) {
@@ -126,7 +126,7 @@ const spec = {
   info: {
     title: "VRDub 后端接口",
     version: "1.0.0",
-    description: "由 work-vrc-diyic-frontend/openapi/generate.mjs 扫描 work-vrc-diyic-backend/vrdub/server.py 生成"
+    description: "由 work-vrc-diyic-frontend/openapi/generate.mjs 扫描 work-vrc-diyic-backend/vrdub/runtime/server.py 生成"
   },
   servers: [{ url: "http://127.0.0.1:8899", description: "本地后端" }],
   tags: [...new Set(Object.values(paths).flatMap((p) => Object.values(p).map((o) => o.tags[0])))].map((name) => ({ name })),

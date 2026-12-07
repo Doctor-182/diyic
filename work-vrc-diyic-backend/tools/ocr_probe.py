@@ -25,7 +25,7 @@ if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
 # DPI 感知必须早于 QApplication：否则 150% 缩放下 Qt 逻辑坐标 ≠ 物理像素，抓屏会错位
-from vrdub._ocr_capture import ensure_dpi_aware  # noqa: E402
+from vrdub.vision._ocr_capture import ensure_dpi_aware  # noqa: E402
 
 DPI = ensure_dpi_aware()
 
@@ -33,7 +33,7 @@ from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtGui import QFont, QPixmap  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QVBoxLayout, QWidget  # noqa: E402
 
-from vrdub.ocr import OcrChain  # noqa: E402
+from vrdub.vision.ocr import OcrChain  # noqa: E402
 
 WIN_X, WIN_Y, WIN_W, WIN_H = 120, 160, 700, 300
 

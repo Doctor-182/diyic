@@ -18,7 +18,7 @@ import sys
 import types
 
 sys.path.insert(0, ".")
-from vrdub.chains import StreamChain as Chain     # noqa: E402
+from vrdub.pipeline.chains import StreamChain as Chain     # noqa: E402
 
 
 class FakeMT:

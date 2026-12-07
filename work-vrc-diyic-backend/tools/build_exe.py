@@ -31,7 +31,7 @@ ROOT = os.path.dirname(HERE)
 FRONTEND = os.path.join(os.path.dirname(ROOT), "work-vrc-diyic-frontend")
 sys.path.insert(0, ROOT)
 
-from vrdub import version                      # noqa: E402
+from vrdub.core import version # noqa: E402
 
 DIST = os.path.join(ROOT, "dist", "exe")
 BUILD = os.path.join(ROOT, "build", "pyi")
@@ -62,8 +62,8 @@ GGUF_FILES = [
 HIDDEN = [
     # 四个 Qt 子程序是按名字（--child NAME）动态导入的，静态分析看不到，必须显式点名，
     # 否则装完之后 hud/danmaku/overlay 会 ModuleNotFoundError，界面上只看到"浮窗起不来"。
-    "vrdub.hud", "vrdub.danmaku", "vrdub.ocr_overlay", "vrdub.region_picker",
-    "vrdub.ball", "vrdub.spkui",
+    "vrdub.ui.hud", "vrdub.ui.danmaku", "vrdub.vision.ocr_overlay", "vrdub.vision.region_picker",
+    "vrdub.ui.ball", "vrdub.ui.spkui",
     "PySide6.QtCore", "PySide6.QtGui", "PySide6.QtWidgets",
     "onnxruntime", "onnxruntime.capi._pybind_state",
     "rapidocr_onnxruntime", "cv2", "yaml", "PIL", "PIL.Image",

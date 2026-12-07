@@ -2,8 +2,8 @@
 r"""谷切真值表：到 max_speech 时该切在能量谷上，而不是按时间一刀切。"""
 import numpy as np
 
-import vrdub.vad as V
-from vrdub.vad import Segmenter
+import vrdub.audio.vad as V
+from vrdub.audio.vad import Segmenter
 
 
 class Clock:

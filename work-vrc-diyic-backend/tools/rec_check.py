@@ -6,7 +6,8 @@
 import sys, time, threading
 sys.path.insert(0, "D:/vrc无言势")
 import numpy as np
-from vrdub import audio, util
+from vrdub.audio import audio
+from vrdub.core import util
 
 dev = int(sys.argv[1]) if len(sys.argv) > 1 else 24
 secs = float(sys.argv[2]) if len(sys.argv) > 2 else 14.0

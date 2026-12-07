@@ -3,7 +3,7 @@
   "info": {
     "title": "VRDub 后端接口",
     "version": "1.0.0",
-    "description": "由 work-vrc-diyic-frontend/openapi/generate.mjs 扫描 work-vrc-diyic-backend/vrdub/server.py 生成"
+    "description": "由 work-vrc-diyic-frontend/openapi/generate.mjs 扫描 work-vrc-diyic-backend/vrdub/runtime/server.py 生成"
   },
   "servers": [
     {

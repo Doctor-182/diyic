@@ -49,27 +49,30 @@ import threading
 import time
 import webbrowser
 
-from . import audio, bus as busmod, chains, metrics
-from . import cfg as cfgmod
-from . import mt as mtmod
-from . import persona as personamod
-from . import voices as voicemod
-from . import net as netmod
-from . import osc as oscmod
-from . import procloop as procloopmod
-from . import server as srvmod
-from . import tts as ttsmod
-from . import tts_local as ttslocalmod
-from . import util
-from . import version
-from . import paths as pathmod
-from . import child as childmod
-from . import asr as asr_mod
-from . import asr_gguf
-from . import vram as vrammod
-from . import speaker as speakermod
-from .asr import Transcriber
-from .vad import Segmenter
+from vrdub.audio import audio
+from vrdub.core import bus as busmod
+from vrdub.pipeline import chains
+from vrdub.core import metrics
+from vrdub.core import cfg as cfgmod
+from vrdub.text import mt as mtmod
+from vrdub.text import persona as personamod
+from vrdub.tts import voices as voicemod
+from vrdub.core import net as netmod
+from vrdub.runtime import osc as oscmod
+from vrdub.audio import procloop as procloopmod
+from vrdub.runtime import server as srvmod
+from vrdub.tts import tts as ttsmod
+from vrdub.tts import tts_local as ttslocalmod
+from vrdub.core import util
+from vrdub.core import version
+from vrdub.core import paths as pathmod
+from vrdub.runtime import child as childmod
+from vrdub.asr import asr as asr_mod
+from vrdub.asr import asr_gguf
+from vrdub.core import vram as vrammod
+from vrdub.audio import speaker as speakermod
+from vrdub.asr.asr import Transcriber
+from vrdub.audio.vad import Segmenter
 
 ROOT = cfgmod.ROOT
 
@@ -270,7 +273,7 @@ class App:
 
     def _hotkeys(self):
         """注册全局快捷键：闭麦、B 链开关、清屏、C 链开关、单帧识别、框选。"""
-        from .hotkey import Hotkeys
+        from vrdub.runtime.hotkey import Hotkeys
         hk = Hotkeys(on_mic=lambda on: self.set_mic(on),
                      on_b=lambda: self.api_chains({"in_on": not self.cfg.get("in_on", True)}),
                      on_clear=lambda flag=False: (self.bus.clear() if flag else self.bus.clear()),
@@ -1201,7 +1204,7 @@ class App:
         if g and (time.time() - g[0]) < 60.0:
             return g[1]
         try:
-            from . import asr_engines
+            from vrdub.asr import asr_engines
             v = asr_engines.probe()
             v = {"cores": v.get("cores"), "ram_gb": round((v.get("ram_total_mb") or 0) / 1024.0, 1),
                  "ram_free_mb": v.get("ram_free_mb"), "vram_free_mb": v.get("vram_free_mb"),
@@ -2228,7 +2231,7 @@ class App:
             self.ocr = None
         if on and self.ocr is None:
             try:
-                from .ocr import OcrChain
+                from vrdub.vision.ocr import OcrChain
                 self.ocr = OcrChain(self.cfg, on_text=self.ocr_bridge.on_text,
                                     on_clear=self.ocr_bridge.on_clear, log=util.log,
                                     translator=self.mt,
@@ -2257,7 +2260,7 @@ class App:
         if self.ocr is not None:
             return self.ocr
         try:
-            from .ocr import OcrChain
+            from vrdub.vision.ocr import OcrChain
             self.ocr = OcrChain(self.cfg, on_text=self.ocr_bridge.on_text,
                                 on_clear=self.ocr_bridge.on_clear, log=util.log,
                                 translator=self.mt,
@@ -2332,7 +2335,7 @@ class App:
         return {"ok": True, "ms": round(ms, 1), "lines": len(items), "items": items}
 
     def api_region_pick(self, body):
-        """起选区器（vrdub/region_picker.py），用户拖好按回车后写回 cfg.ocr_region。
+        """起选区器（vrdub/vision/region_picker.py），用户拖好按回车后写回 cfg.ocr_region。
 
         选区器给的是**逻辑像素**（Qt 坐标系），cfg 里存的是**物理像素**（抓屏坐标系），
         这里按 DPI 缩放换算，否则 150% 缩放下选区会偏到右下角。

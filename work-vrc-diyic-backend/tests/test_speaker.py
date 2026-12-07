@@ -13,7 +13,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import speaker as spkmod          # noqa: E402
+from vrdub.audio import speaker as spkmod # noqa: E402
 
 OK, FAIL = [], []
 

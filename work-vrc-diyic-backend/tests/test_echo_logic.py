@@ -2,7 +2,9 @@
 """回声判定真值表：只测 _is_echo 的决策分支（不碰声卡）。"""
 import sys, time
 sys.path.insert(0, '.')
-from vrdub import chains, cfg as cfgmod, util
+from vrdub.pipeline import chains
+from vrdub.core import cfg as cfgmod
+from vrdub.core import util
 
 c = cfgmod.Cfg()
 c.update({"echo_guard": True, "dst_lang": "ja"})

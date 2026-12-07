@@ -1,6 +1,6 @@
 import os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from vrdub import audio
+from vrdub.audio import audio
 p = audio.pa_inst()
 for i in range(p.get_device_count()):
     d = p.get_device_info_by_index(i)

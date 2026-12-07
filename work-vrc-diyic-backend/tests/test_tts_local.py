@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-r"""离线验证本地 TTS 档（vrdub/tts_local.py + vrdub/tts.py 的分流）。
+r"""离线验证本地 TTS 档（vrdub/tts/tts_local.py + vrdub/tts/tts.py 的分流）。
 
 不碰显卡、不载模型、不花钱：subprocess.run / vram / 路径全换成假的。
 
@@ -23,8 +23,8 @@ import wave
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import tts as ttsmod
-from vrdub import tts_local as tl
+from vrdub.tts import tts as ttsmod
+from vrdub.tts import tts_local as tl
 
 RES = []
 TMP = tempfile.mkdtemp(prefix="vrdub-tl-test-")
@@ -234,7 +234,7 @@ tl.subprocess.run = real_run
 
 # ---------------------------------------------------------------- 9
 patch(EXE, MODEL, MMPROJ, REF, "这是参考样本说的话", free=6000)
-import vrdub.paths as pathsmod
+import vrdub.core.paths as pathsmod
 old_cfg_dir = tl._paths.CONFIG_DIR if hasattr(tl._paths, "CONFIG_DIR") else None
 V = os.path.join(TMP, "user")
 os.makedirs(os.path.join(V, "config"), exist_ok=True)

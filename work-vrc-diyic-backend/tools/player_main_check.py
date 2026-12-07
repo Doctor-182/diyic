@@ -3,7 +3,7 @@
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
-from vrdub import audio
+from vrdub.audio import audio
 
 buf = []
 cap = audio.Capture(24, lambda b, r: buf.append(np.asarray(b, np.float32).copy()), kind="loop")

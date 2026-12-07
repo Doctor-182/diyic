@@ -54,7 +54,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 try:                      # 有项目就能找到用户目录；单独拷走也能跑
-    from vrdub import paths as _paths
+    from vrdub.core import paths as _paths
     _CONFIG_DIR = _paths.CONFIG_DIR
     _ENV_FILE = _paths.ENV_FILE
 except Exception:         # noqa: BLE001

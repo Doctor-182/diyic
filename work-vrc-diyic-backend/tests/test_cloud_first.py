@@ -12,7 +12,7 @@
 """
 import sys, time
 sys.path.insert(0, ".")
-from vrdub.chains import StreamChain as Chain
+from vrdub.pipeline.chains import StreamChain as Chain
 
 
 class FakeASR:

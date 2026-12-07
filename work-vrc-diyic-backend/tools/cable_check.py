@@ -3,7 +3,7 @@
 import os, sys, threading, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
-from vrdub import audio
+from vrdub.audio import audio
 
 OUT = int(sys.argv[1]) if len(sys.argv) > 1 else 19
 CAP = int(sys.argv[2]) if len(sys.argv) > 2 else 24

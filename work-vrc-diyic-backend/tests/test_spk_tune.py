@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 r"""真值表：分人提准的三件套（掐静音 / 双窗平均 / 碎簇合并）。
 
-对应 vrdub/speaker.py 里 trim_silence、embed 的双窗、_merge_pass。
+对应 vrdub/audio/speaker.py 里 trim_silence、embed 的双窗、_merge_pass。
 都是纯 numpy 逻辑，不载模型、不联网。
 
 跑法：python -m tests.test_spk_tune
@@ -10,7 +10,7 @@ import sys
 
 import numpy as np
 
-from vrdub import speaker as spkmod
+from vrdub.audio import speaker as spkmod
 
 
 class FCfg(dict):

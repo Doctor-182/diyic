@@ -20,7 +20,8 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from vrdub import asr_gguf, cfg as cfgmod
+from vrdub.asr import asr_gguf
+from vrdub.core import cfg as cfgmod
 
 CALLS = []
 STATE = {"reject_vocab": False}

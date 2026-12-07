@@ -3,7 +3,7 @@
 import os, sys, time
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
-from vrdub import audio
+from vrdub.audio import audio
 
 pairs = [(19, 24), (20, 27), (19, 27), (20, 24), (20, 26), (19, 26)]
 sr = 48000

@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
 
-from vrdub import version                      # noqa: E402
+from vrdub.core import version # noqa: E402
 
 CANDIDATES = [
     os.environ.get("VRDUB_ISCC", ""),
