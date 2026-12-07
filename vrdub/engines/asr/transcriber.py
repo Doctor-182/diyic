@@ -135,8 +135,10 @@ class LocalASR:
                 return
             m = os.path.join(self.sv_dir, "model.int8.onnx")
             t = os.path.join(self.sv_dir, "tokens.txt")
-            if not (os.path.exists(m) and os.path.exists(t)):
-                self.note = f"模型缺失：{m}"
+            bad = util.weight_problem(m) or ("" if os.path.exists(t) else f"词表缺失：{t}")
+            if bad:
+                self.note = bad
+                self.log(bad, "err", "asr.local")
                 return
             so = ort.SessionOptions()
             so.intra_op_num_threads = max(2, min(6, (os.cpu_count() or 4) - 2))

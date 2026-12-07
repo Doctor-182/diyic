@@ -1,8 +1,11 @@
+# 运行时依赖（本机 .pylibs 里实测通过的版本，锁死以免升级踩坑）
+# 安装：python -m pip install -r requirements.txt
+# 或直接把依赖装进程序目录下的 .pylibs（便携版就是这么做的）
 numpy==2.5.5
 pyaudiowpatch==0.2.12.9
 PySide6==6.12.0
 onnxruntime==1.32.0
 rapidocr-onnxruntime==1.4.4
-opencv-python>=4.10
+opencv-python>=4.10          # .pylibs 内为源码目录形态，无 dist-info，装最新即可
 Pillow==13.0.0
 PyYAML==6.0.3

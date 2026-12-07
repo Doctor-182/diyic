@@ -144,6 +144,34 @@ def uptime() -> float:
     return time.time() - _T0
 
 
+# ---------------------------------------------------------------- 权重文件
+def lfs_pointer(path: str) -> bool:
+    """是不是 Git LFS 指针文件（权重其实没下载下来，只有一百多字节的说明）。"""
+    try:
+        if not os.path.isfile(path) or os.path.getsize(path) > 4096:
+            return False
+        with open(path, "rb") as fh:
+            head = fh.read(64)
+        return head.startswith(b"version https://git-lfs")
+    except OSError:
+        return False
+
+
+def weight_problem(path: str) -> str:
+    """权重不能用时给一句中文原因（能用返回空串）。
+
+    为什么要专门判 LFS：仓库里 *.onnx 走 Git LFS 存，没装 git lfs 的人 clone 下来
+    是 130 字节的指针文件。onnxruntime 去读它只会吐一串 protobuf 报错，看不出所以然。
+    """
+    if not os.path.isfile(path):
+        return f"权重缺失：{path}"
+    if lfs_pointer(path):
+        size = os.path.getsize(path)
+        return (f"权重是 Git LFS 指针而不是真文件（{size} 字节）：{path}"
+                "，先执行 git lfs install，再 git lfs pull")
+    return ""
+
+
 # ---------------------------------------------------------------- 音频
 def to_mono(x: np.ndarray) -> np.ndarray:
     """任意声道 → 单声道 float32。"""

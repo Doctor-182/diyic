@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from ... import paths as _paths
+from ... import util
 
 # ---------------------------------------------------------------- 依赖路径
 # 第三方库目录：环境变量 > 程序目录下的 .pylibs > 已安装（import 能找到就算）
@@ -65,9 +66,10 @@ def ensure_pylibs() -> str:
 # ---------------------------------------------------------------- 默认模型
 # 一律相对程序目录（models\ocr\）；找不到再回到依赖目录里翻（源码跑、没把模型放进去时）。
 def _pick(*rels: str) -> str:
+    # Git LFS 指针不算「找着了」：继续往下翻依赖目录里的那份真权重
     for rel in rels:
         p = os.path.join(_paths.ROOT, rel)
-        if os.path.isfile(p):
+        if os.path.isfile(p) and not util.lfs_pointer(p):
             return p
     for d in _pylib_dirs():
         for rel in rels:
