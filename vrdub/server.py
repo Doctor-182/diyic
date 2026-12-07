@@ -134,6 +134,10 @@ class H(BaseHTTPRequestHandler):
                     with open(fp, "rb") as fh:
                         return self._raw(fh.read(), "image/png")
             if path in ("/", "/index.html"):
+                # 记一句页面加载：出「界面不动」这类问题时，第一步就要知道用户到底刷新了没有、
+                # 打开的是哪一版前端（页面自己还会再报一条 build）。只记首页，/static 不记。
+                ua = str(self.headers.get("User-Agent") or "")
+                util.log(f"页面加载（{ua[:70]}）", "info", "srv")
                 return self._file("index.html")
             if path.startswith("/static/"):
                 return self._file(path[len("/static/"):])

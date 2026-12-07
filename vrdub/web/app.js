@@ -6,6 +6,11 @@
 (function () {
   "use strict";
 
+  /* 前端构建标记：页面启动时往后端日志报一句，用来区分「没刷新 / 刷新的页面被冻结的旧标签页
+     挡住选主 / 新代码本身坏了」——2026-12-08 那次「界面还没好」时，服务端日志里浏览器
+     一次都没连事件通道，光看服务端根本分不出是哪一种。改前端就顺手改这里的日期。 */
+  var BUILD = "2026-12-08 01:20";
+
   /* ------------------------------ 小工具 ------------------------------ */
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -1154,6 +1159,7 @@
   var TAB_ID = Math.random().toString(36).slice(2);
   var sseLeader = false, sseFails = 0, sseLastEv = Date.now(), leaderTimer = 0, followTimer = 0;
   var reconnectTimer = 0, sseBackoff = 1500, sseOpenAt = 0;
+  var lastLeaderHb = 0, hbTimer = 0;
 
   function sseBroadcast(msg) {
     if (!SSECH) return;
@@ -1165,11 +1171,18 @@
     disconnectSSE();
     sseLeader = false;
     st.follow = false;
-    if (!SSECH) { openSSE(); return; }
-    leaderTimer = setTimeout(function () {          // 250 ms 内没人应声就我来当主
+    if (!SSECH) { sseLeader = true; openSSE(); startHb(); return; }
+    lastLeaderHb = 0;                               // 上一轮听到的心跳不算数
+    leaderTimer = setTimeout(function () {          // 250 ms 内没见到真心跳就我来当主
+      if (Date.now() - lastLeaderHb < 1500) {       // 有活着的标签页在收，跟着它就行
+        st.follow = true;
+        setConn("ok", liveText() + " · 共用事件通道");
+        return;
+      }
       sseLeader = true;
       openSSE();
       sseBroadcast({ t: "leader", id: TAB_ID });
+      startHb();
     }, 250);
     sseBroadcast({ t: "who", id: TAB_ID });
   }
@@ -1178,15 +1191,21 @@
     SSECH.onmessage = function (e) {
       var m = e.data || {};
       if (m.id === TAB_ID) return;
-      if (m.t === "who") { if (sseLeader) sseBroadcast({ t: "leader", id: TAB_ID }); return; }
-      if (m.t === "leader" && !sseLeader) {         // 已经有标签页连着后端
-        clearTimeout(leaderTimer);
-        st.follow = true;
-        sseLastEv = Date.now();
-        setConn("ok", liveText() + " · 共用事件通道");
+      if (m.t === "hb") {                          // 活着的标签页每秒一次心跳，这才是「它真在收数据」的证据
+        lastLeaderHb = Date.now();
+        if (!sseLeader) {
+          clearTimeout(leaderTimer);
+          st.follow = true;
+          sseLastEv = Date.now();
+          setConn("ok", liveText() + " · 共用事件通道");
+        }
         return;
       }
+      if (m.t === "who") { if (sseLeader) sseBroadcast({ t: "hb", id: TAB_ID }); return; }
+      /* 刻意不把 "leader" 当证据：旧版页面（或者被系统冻结的标签页）会一直回答「我是主」，
+         却再也不推事件；新开的标签页听它的就一直等着，永远不自己连。只认 hb / ev。 */
       if (m.t === "ev" && !sseLeader) {
+        lastLeaderHb = Date.now();
         clearTimeout(leaderTimer);
         st.follow = true;
         sseLastEv = Date.now();
@@ -1257,7 +1276,20 @@
     };
   }
 
+  /* 主标签页每秒放一次心跳，只有「自己这条事件通道确实 OPEN」时才放：
+     自己都没连上就别骗别的标签页跟着等。 */
+  function startHb() {
+    if (hbTimer) return;
+    hbTimer = setInterval(function () {
+      if (!sseLeader) { stopHb(); return; }
+      if (!st.sse || st.sse.readyState !== 1) return;
+      sseBroadcast({ t: "hb", id: TAB_ID });
+    }, 1000);
+  }
+  function stopHb() { if (hbTimer) { clearInterval(hbTimer); hbTimer = 0; } }
+
   function disconnectSSE() {
+    stopHb();
     clearTimeout(leaderTimer);
     clearTimeout(reconnectTimer);
     reconnectTimer = 0;
@@ -1295,7 +1327,7 @@
     var silent = Date.now() - sseLastEv;
     if (silent > 3000) { if (!fbTimer) startPollFallback(); }
     else if (fbTimer) { stopPollFallback(); }
-    if (!sseLeader && st.follow && silent > 6000) {
+    if (!sseLeader && st.follow && (Date.now() - lastLeaderHb > 5000)) {
       st.follow = false;
       connectSSE();
       return;
@@ -2450,6 +2482,8 @@
 
   function boot() {
     bind();
+    log("info", "界面版本 " + BUILD);
+    report("前端加载", "build=" + BUILD + " tab=" + TAB_ID);
     renderMetrics();
     renderDrop();
     renderMaster();
