@@ -1374,6 +1374,9 @@ class App:
             "frozen": version.frozen(), "pid": os.getpid(),
             "uptime_s": round(time.time() - self.t0, 1),
             "cfg": c, "devices": devs, "voices": voices,
+            # 链上实时电平（dBFS）。事件通道静默时前端靠这个字段把电平条续上，
+            # 否则「日志不动 + 电平不动」看起来就像后端死了。
+            "levels": dict(self.bus.levels or {}),
             "voice_job": (dict(self.voice_job) if isinstance(self.voice_job, dict) else None),
             # 人设卡（预设 + 自定义口吻）。前端只读这里，不写死三张卡的名字。
             "persona": personamod.describe(),

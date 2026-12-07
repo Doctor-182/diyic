@@ -242,6 +242,14 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Transfer-Encoding", "chunked")
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
+        # 这条连接是「只往对端写」的长连接：浏览器标签页被系统冻结（Edge 睡眠标签页 /
+        # 效率模式）后不再读，写满内核缓冲就会永远阻塞在这条线程里 —— 页面看着「在线」，
+        # 其实一个字节也收不到，还占着一条连接。给写操作 12 s 上限：超时就当对端死了，
+        # 关掉连接（浏览器随后按 retry: 3000 原生重连），线程也跟着回收。
+        try:
+            self.connection.settimeout(12.0)
+        except Exception:
+            pass
         sid, q = self.app.bus.sub()
         # 事件通道开合都记一笔：网页「一直重连」时，看日志就知道是客户端在抽风
         # 还是服务端在关连接（一次打开一条，正常应该长时间不出现「关闭」）。

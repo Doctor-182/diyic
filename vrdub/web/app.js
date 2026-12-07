@@ -107,6 +107,25 @@
     if (els.logAuto && els.logAuto.checked && atBottom) el.scrollTop = el.scrollHeight;
   }
 
+  /* 轮询兜底时把 /api/state 里的最近日志并进来：按 时间+级别+正文 去重，
+     否则每 1.5 s 拉一次会把同一批日志重复刷 20 遍。 */
+  var logSeen = {};
+  function mergeLogs(list) {
+    (list || []).slice().sort(function (a, b) { return (a.t || 0) - (b.t || 0); })
+      .forEach(function (it) {
+        var key = String(it.t || 0) + "|" + String(it.lv || "") + "|" + String(it.msg || "").slice(0, 80);
+        if (logSeen[key]) return;
+        logSeen[key] = 1;
+        log(it.lv || "info", it.msg || "");
+      });
+    var ks = Object.keys(logSeen);
+    if (ks.length > 600) {                // 只留最近的，防长跑把内存吃满
+      var keep = ks.slice(-300);
+      logSeen = {};
+      keep.forEach(function (k) { logSeen[k] = 1; });
+    }
+  }
+
   /* ------------------------------ 连接状态 ------------------------------ */
   function setConn(state, text) {
     if (!els.conn) return;
@@ -1046,6 +1065,16 @@
 
   /* ------------------------------ 事件分发 ------------------------------ */
   function handleEvent(raw) {
+    try {
+      handleEventInner(raw);
+    } catch (e) {
+      /* 某条事件的字段变了、DOM 节点没了，都只该坏这一条；
+         以前一抛异常，同一条通道后面所有事件（电平、日志）全跟着停。 */
+      report("事件处理出错", (e && e.message) + " · " + String(raw).slice(0, 120));
+    }
+  }
+
+  function handleEventInner(raw) {
     var m;
     try { m = JSON.parse(raw); } catch (e) { return; }
     if (!m) return;
@@ -1100,7 +1129,7 @@
   try { if (typeof BroadcastChannel !== "undefined") SSECH = new BroadcastChannel("vrdub-sse"); }
   catch (e0) { SSECH = null; }
   var TAB_ID = Math.random().toString(36).slice(2);
-  var sseLeader = false, sseFails = 0, sseLastEv = 0, leaderTimer = 0, followTimer = 0;
+  var sseLeader = false, sseFails = 0, sseLastEv = Date.now(), leaderTimer = 0, followTimer = 0;
 
   function sseBroadcast(msg) {
     if (!SSECH) return;
@@ -1160,21 +1189,20 @@
       if (sseLeader) sseBroadcast({ t: "ev", id: TAB_ID, d: ev.data });
     };
     es.onerror = function () {
-      var d = Math.min(fbTimer ? 30000 : 10000, 1500 * Math.pow(2, Math.min(4, sseFails)));
       sseFails++;
       if (sseFails === 1) report("事件通道断开", "ready=" + es.readyState + " tab=" + TAB_ID);
       else if (sseFails === 3) {
         report("事件通道连断三次，转轮询", "ready=" + es.readyState + " tab=" + TAB_ID);
         startPollFallback();          // 事件通道废了也别让控制台变成「一直重连」
       }
-      setConn("warn", fbTimer ? "轮询模式（事件通道连不上）" : "重连中…（" + Math.round(d / 1000) + " s）");
+      setConn("warn", fbTimer ? "轮询模式（事件通道连不上）" : "重连中…（不依赖页面定时器）");
       if (sseFails === 1 || sseFails % 5 === 0) {
-        log("warn", "事件通道断开第 " + sseFails + " 次，" + Math.round(d / 1000) + " 秒后重试");
+        log("warn", "事件通道断开第 " + sseFails + " 次，交给浏览器自己重连");
       }
-      try { es.close(); } catch (e2) {}
-      st.sse = null;
-      clearTimeout(st.retryT);
-      st.retryT = setTimeout(connectSSE, d);
+      /* 这里刻意不 close / 不自己排重连：EventSource 会按服务端发的 retry: 3000
+         原生重连，这条重连不经过页面定时器——后台标签页被系统降频（Edge 睡眠
+         标签页 / 效率模式）时，setTimeout 可能几分钟才跑一次，自排重连就永远
+         连不回来。只有「挂着 OPEN 却一直没数据」的僵尸连接才由看门狗换掉。 */
     };
   }
 
@@ -1203,11 +1231,30 @@
     fbTimer = 0;
   }
 
-  // 主的标签页被关掉后，跟随者 20 s 内收不到事件就重新选主
+  /* 事件通道看门狗（1 s 一跳）。以前只在连断 3 次后才转轮询，而「连接看着是开的、
+     数据其实没进来」（标签页被系统冻结、代理吞流、服务端那条线程卡住）永远等不到 error，
+     界面就成了「在线但日志和电平都不动」。现在按「多久没收到任何事件」判定：
+     ① 3 s 没事件 → 起轮询兜底（日志 + 电平从 /api/state 补，界面不许冻住）；
+     ② 6 s 没事件且自己在跟随别的标签页 → 弃权重新选主（多半那个标签页被冻结了）；
+     ③ 8 s 没事件而自己的 EventSource 还挂着 OPEN → 主动关掉重开（僵尸连接）。 */
   followTimer = setInterval(function () {
-    if (st.demo || sseLeader) return;
-    if (st.follow && Date.now() - sseLastEv > 20000) { st.follow = false; connectSSE(); }
-  }, 5000);
+    if (st.demo) return;
+    var silent = Date.now() - sseLastEv;
+    if (silent > 3000) { if (!fbTimer) startPollFallback(); }
+    else if (fbTimer) { stopPollFallback(); }
+    if (!sseLeader && st.follow && silent > 6000) {
+      st.follow = false;
+      connectSSE();
+      return;
+    }
+    if (sseLeader && st.sse && st.sse.readyState === 1 && silent > 8000) {
+      report("事件通道静默，主动重开", "静默 " + Math.round(silent / 1000) + " s");
+      try { st.sse.close(); } catch (e) {}
+      st.sse = null;
+      sseFails++;
+      connectSSE();
+    }
+  }, 1000);
 
   /* ------------------------------ 全量状态 ------------------------------ */
   function applyState(s) {
@@ -1248,6 +1295,13 @@
     renderChains();
     renderVocab(st.vocabFromState);
     renderTtsLocal(st.tts);
+    /* 事件通道静默时这两个是唯一的活水：电平条与日志都由轮询补上，
+       否则界面看着「在线」却一直不动。 */
+    if (s.levels) {
+      setLevel("mic", s.levels.A, st.cfg.mic_db);
+      setLevel("loop", s.levels.B, st.cfg.loop_db);
+    }
+    if (s.logs) mergeLogs(s.logs);
   }
 
   /* 本地合成档的状态行：齐不齐、显存够不够、上次多快。空/没配就说清楚缺什么。 */
