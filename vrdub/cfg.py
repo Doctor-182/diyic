@@ -62,7 +62,10 @@ DEFAULTS = {
     # 合成走哪边：cloud = 阿里云 tts-plus（首包 0.78 s、0 显存、用克隆的 t3）
     #             local = 本地 Qwen3-TTS 1.7B（llama-tts CLI：含载入约 5 s、占 2.6 GB 显存，但
     #                     不花钱、不外传语音、断网也能用；适合打一句/预合成，A 链实时仍建议云端）
+    #             piper = 本地 Piper ONNX（CPU、零显存、固定音色、中文 0.1–0.2 s / 日语 0.7–1.6 s）
     "tts_engine": "cloud",
+    "tts_piper_dir": "",        # 空 = models/tts/piper（放 ja.onnx/zh.onnx 与同名 .json）
+    "tts_piper_spk": 0,         # 多说话人模型用第几个（日语 ja 有 2 个）
     "tts_local_exe": "",        # 空 = 项目内 tools/llama-tts/llama-tts.exe / PATH
     "tts_local_model": "",      # 空 = models/tts/<任意目录>/ 里挑 backbone.gguf
     "tts_local_mmproj": "",     # 空 = 同目录里挑 mmproj*.gguf（vocoder）
@@ -539,7 +542,7 @@ def clamp_cfg(d: dict) -> dict:
     d["voice_clone_model"] = _vcm[:60] if _vcm else "qwen-audio-3.0-tts-plus"
     # 合成引擎与本地档参数：引擎只有两档；路径只留有限长度（防止有人把整段命令行塞进来）
     _te = str(d.get("tts_engine", "cloud") or "cloud").strip().lower()
-    d["tts_engine"] = _te if _te in ("cloud", "local") else "cloud"
+    d["tts_engine"] = _te if _te in ("cloud", "local", "piper") else "cloud"
     for _k in ("tts_local_exe", "tts_local_model", "tts_local_mmproj", "tts_local_ref"):
         d[_k] = str(d.get(_k) or "").strip()[:400]
     _rt = d.get("tts_local_reftext", "")

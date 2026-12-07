@@ -89,7 +89,8 @@ class H(BaseHTTPRequestHandler):
                         self.app.note_win(kv["win"], kv["pid"])
                 return self._json(self.app.state())
             if path == "/api/devices":
-                return self._json({"ok": True, "devices": self.app.devices()})
+                # 网页点「刷新设备」走这里：换子进程重新枚举，刚插上的耳机/声卡能立刻看到
+                return self._json(self.app.rescan_devices())
             if path == "/api/metrics":
                 return self.app.api_metrics(self._json)
             if path == "/api/health":

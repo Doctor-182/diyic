@@ -1099,6 +1099,20 @@
           ? ("麦克风已打开" + (st.mic.reason ? "，但打不开：" + st.mic.reason : ""))
           : "麦克风已闭（CapsLock）");
         break;
+      case "dev": {
+        // 后端每 10 s 换进程重枚举一次设备：新插的耳机/声卡在这里自己长出来
+        if (m.devices) st.devices = m.devices;
+        renderDevices();
+        var _ad = m.added || [], _rm = m.removed || [];
+        if (_ad.length) {
+          log("info", "发现新音频设备：" + _ad.map(function (a) { return a.name; }).slice(0, 4).join("、")
+            + "（下拉已更新，选它即可）");
+        }
+        if (_rm.length) {
+          log("warn", "音频设备消失：" + _rm.map(function (a) { return a.name; }).slice(0, 4).join("、"));
+        }
+        break;
+      }
       case "tts_test":
         if (els.ttsOut) {
           setTx(els.ttsOut, fmtInt(m.ms) + " ms · 首包 " + fmtInt(m.first_pkt_ms) +
@@ -2113,10 +2127,14 @@
     $("#btnDev").addEventListener("click", function () {
       if (st.demo) { renderDevices(); log("info", "离线预览：设备列表是内置假数据"); return; }
       apiGet("/api/devices").then(function (d) {
-        if (!d) return;
+        if (!d) { log("err", "刷新设备失败：后端没响应"); return; }
         st.devices = d.devices || d;
         renderDevices();
-        log("info", "设备列表已刷新");
+        var ad = (d.added || []).length, rm = (d.removed || []).length;
+        log("info", "设备列表已刷新：输入 " + ((st.devices.input || []).length)
+          + " 个、输出 " + ((st.devices.output || []).length)
+          + " 个、回环 " + ((st.devices.loop || []).length) + " 个"
+          + (ad || rm ? "（新增 " + ad + "，移除 " + rm + "）" : ""));
       });
     });
 

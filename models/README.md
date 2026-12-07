@@ -72,9 +72,30 @@ models/
     config_ch.yaml / config_ja.yaml
   spk/
     voxceleb.onnx            说话人分离（可选，缺了字幕不标 1/2/3）
+  tts/
+    piper/
+      ja.onnx / ja.onnx.json 本地 Piper 日语（76.8 MB，22050 Hz，2 个说话人）
+      zh.onnx / zh.onnx.json 本地 Piper 中文（63.2 MB，22050 Hz）
   anime-whisper-ct2-int8/    可选备用识别（见下）
     model.bin + tokenizer.json / vocabulary.json / normalizer.json
 ```
+
+## 可选：本地合成 Piper（CPU）
+
+「合成」下拉里选「本地 Piper（CPU·零显存）」才会用到。中文热态每句 0.1–1.8 s、日语 0.1–2.4 s
+（RTF 约 0.3–0.4，长句按比例涨），不联网、不占显存、音色固定（不能克隆）。缺模型时这一句自动回落云端。
+
+| 文件 | 字节数 | 说明 |
+|---|---|---|
+| `models/tts/piper/ja.onnx` | 76,753,841 | Piper 日语（`phoneme_type=japanese`，OpenJTalk，2 个说话人） |
+| `models/tts/piper/ja.onnx.json` | 6,057 | 上面那个的配置（随仓库提供） |
+| `models/tts/piper/zh.onnx` | 63,201,294 | Piper 中文（`phoneme_type=espeak`，voice=`cmn`，22050 Hz） |
+| `models/tts/piper/zh.onnx.json` | 4,822 | 同上（随仓库提供） |
+
+依赖装在 `.pylibs`：`piper-tts 1.8.0`、`pyopenjtalk-plus`、`sudachipy` + `sudachidict_core`（日语分词）、
+`pydantic`、`pathvalidate`。中文那档要靠 espeak-ng 的音素表，而它的 C 库只认 ANSI 路径，
+所以首次运行会把 `piper/espeak-ng-data`（19 MB）拷一份到 `%LOCALAPPDATA%\VRDub\espeak-ng-data`
+（纯英文路径），代码见 `vrdub/engines/tts/piper.py` 的 `espeak_dir()`。
 
 ## 可选：日语精修模型 anime-whisper（GPU）
 

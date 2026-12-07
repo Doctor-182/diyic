@@ -36,6 +36,7 @@ from .audio import procloop as procloopmod
 from . import server as srvmod
 from .engines.tts import cloud as ttsmod
 from .engines.tts import local as ttslocalmod
+from .engines.tts import piper as ttspipermod
 from . import util
 from . import version
 from . import paths as pathmod
@@ -159,6 +160,9 @@ class App:
         if self.synth.engine() == "local" and bool(self.cfg.get("tts_local_server", True)):
             # 后台拉起，别把启动流程堵在 33 s 载入上
             threading.Thread(target=self._warm_tts, name="tts-warm", daemon=True).start()
+        elif self.synth.engine() == "piper":
+            ttslocalmod.server_stop()
+            threading.Thread(target=self._warm_piper, name="piper-warm", daemon=True).start()
         else:
             # 启动对账：引擎在云端就别留着上次的孤儿服务占 2.6 GB 显存（没有就静默）
             ttslocalmod.server_stop()
@@ -188,6 +192,7 @@ class App:
         threading.Thread(target=self._fanout, name="fanout", daemon=True).start()
         threading.Thread(target=self._tick, name="tick", daemon=True).start()
         threading.Thread(target=self._mem_watch, name="mem", daemon=True).start()
+        threading.Thread(target=self._dev_watch, name="dev-watch", daemon=True).start()
         self.bus.set_status("run", "运行中")
         self.bus.set_mic(on=bool(self.cfg.get("mic_on", True)))
         self.apply_ocr()
@@ -1229,13 +1234,98 @@ class App:
             self.bus.unsub(sid)
 
     # ================================================================ 状态
-    def devices(self):
+    def devices(self, force: bool = False):
+        """设备表（4 s 缓存）。force=True 时换子进程重新枚举，能看到刚插上的设备。"""
         t, d = self._dev_cache
-        if d is not None and time.time() - t < 4.0:
+        if not force and d is not None and time.time() - t < 4.0:
             return d
-        d = audio.list_devices()
+        if force:
+            audio.invalidate_devices()
+            d = audio.list_devices_fresh()
+        else:
+            d = audio.list_devices()
         self._dev_cache = (time.time(), d)
         return d
+
+    @staticmethod
+    def _dev_sig_of(d):
+        sig = []
+        for k in ("input", "output", "loop"):
+            for x in (d or {}).get(k) or []:
+                sig.append((k, int(x.get("i", -1)), str(x.get("name", ""))))
+        return tuple(sorted(sig))
+
+    def rescan_devices(self, notify: bool = True):
+        """重新枚举设备并和上一次比：有增减就广播给网页（下拉立刻多出新设备）。"""
+        old = getattr(self, "_dev_sig", None)
+        if not isinstance(old, tuple):
+            old = None          # 还没比过（或撞上同名方法）就当第一次
+        d = self.devices(force=True)
+        sig = self._dev_sig_of(d)
+        self._dev_sig = sig
+        added, removed = [], []
+        if old is not None and sig != old:
+            olds, news = set(old), set(sig)
+            added = [{"kind": k, "i": i, "name": n} for (k, i, n) in (news - olds)]
+            removed = [{"kind": k, "i": i, "name": n} for (k, i, n) in (olds - news)]
+            if added or removed:
+                bits = []
+                if added:
+                    bits.append("新增 " + "、".join(
+                        "%s #%s %s" % (a["kind"], a["i"], a["name"]) for a in added[:4]))
+                if removed:
+                    bits.append("移除 " + "、".join(
+                        "%s #%s %s" % (a["kind"], a["i"], a["name"]) for a in removed[:4]))
+                util.log("音频设备有变化：" + "；".join(bits), "info", "audio")
+                if notify:
+                    try:
+                        self.bus.emit("dev", {"devices": d, "added": added, "removed": removed})
+                    except Exception:                 # noqa: BLE001
+                        pass
+        return {"ok": True, "changed": bool(added or removed), "devices": d,
+                "added": added, "removed": removed}
+
+    def _dev_report(self, d):
+        """当前绑定的设备被拔了/被独占，就明确写一条日志（以前表现成「突然没声音」）。"""
+        names = self.cfg.get("dev_names") or {}
+        if not isinstance(names, dict):
+            return
+        buckets = {"in": ("input",), "out": ("output",),
+                   "mon": ("output",), "loop": ("loop", "input")}
+        gone = getattr(self, "_dev_gone", None)
+        if gone is None:
+            gone = self._dev_gone = set()
+        for k, bk in buckets.items():
+            nm = str(names.get(k) or "").strip()
+            if not nm:
+                continue
+            have = any(str(x.get("name", "")).strip() == nm
+                       for b in bk for x in ((d or {}).get(b) or []))
+            key = (k, nm)
+            if not have and key not in gone:
+                gone.add(key)
+                util.log("设备「%s」（%s）不在了：拔掉/换口/被别的程序独占，会先回落到可用设备，插回来自动恢复" % (nm, k),
+                         "warn", "audio")
+            elif have and key in gone:
+                gone.discard(key)
+                util.log("设备「%s」（%s）回来了" % (nm, k), "info", "audio")
+
+    def _dev_watch(self):
+        """设备看门狗：每 10 s 换进程重枚举一次音频设备。
+
+        为什么要换进程：常驻的 PortAudio 实例只在启动时装一次 WASAPI 设备表，
+        之后插上的耳机、声卡永远不会出现在下拉里（只能重启后端）。这里每 10 s
+        起一个探针子进程重新枚举，变了就广播给网页，网页把下拉原地更新。
+        """
+        self._dev_sig = None
+        self._dev_gone = set()
+        while not self._stop.is_set():
+            try:
+                r = self.rescan_devices()
+                self._dev_report(r.get("devices") or {})
+            except Exception:                         # noqa: BLE001
+                pass
+            self._stop.wait(10.0)
 
     def host_cond(self):
         """机器条件（缓存 60 s）：控制台要能看到「这台机器能跑什么、选了什么」。"""
@@ -1616,14 +1706,33 @@ class App:
             util.log(f"翻译已停：撤掉 {n} 条未播译文（识别继续，只出原文）", "info", "cfg")
 
     def _apply_tts_engine(self):
-        """合成引擎切到本地就拉起常驻 llama-server；切回云端就把那 2.6 GB 还回去。"""
-        if self.synth.engine() == "local" and bool(self.cfg.get("tts_local_server", True)):
+        """按引擎分配资源：本地 Qwen3-TTS 拉 llama-server，Piper 预载 ONNX，云端把显存还回去。"""
+        eng = self.synth.engine()
+        if eng == "piper":
+            # Piper 是 CPU 档，用不到 llama-server：留着纯属白占 2.6 GB 显存
+            try:
+                ttslocalmod.server_stop()
+            except Exception:                             # noqa: BLE001
+                pass
+            threading.Thread(target=self._warm_piper, name="piper-warm", daemon=True).start()
+            return
+        if eng == "local" and bool(self.cfg.get("tts_local_server", True)):
             threading.Thread(target=self._warm_tts, name="tts-warm", daemon=True).start()
         else:
             try:
                 ttslocalmod.server_stop()
             except Exception:                             # noqa: BLE001
                 pass
+
+    def _warm_piper(self):
+        """后台把 Piper 模型载进来：日语冷启要 9.7 s，提前付掉，用户第一句话就是热态。"""
+        p = self.synth._piper()
+        for lang in ("ja", "zh"):
+            try:
+                if ttspipermod.available(self.cfg, lang):
+                    p.warm(lang)
+            except Exception as e:                        # noqa: BLE001
+                util.log("Piper 预载 %s 失败（%s）" % (lang, str(e)[:160]), "warn", "tts")
 
     def _warm_tts(self):
         """后台把常驻服务拉起来并预热：载入 3.3–4.7 s 只付一次，之后每句 1.2–3.4 s。"""
@@ -2310,10 +2419,24 @@ class App:
         if act == "preview":
             text = str(body.get("text") or "こんにちは、こっちの声はどう？").strip()
             lang = str(body.get("lang") or self.cfg.get("dst_lang", "ja"))
-            try:
-                pcm, info = ttslocalmod.synth(self.cfg, text, lang, log=util.log)
-            except Exception as e:                        # noqa: BLE001
-                return {"ok": False, "err": str(e)[:300], "local": ttslocalmod.status(self.cfg)}
+            info = {}
+            if self.synth.engine() == "piper":
+                # Piper 档没有 llama-server 可管，但这个按钮也该能试它
+                if not ttspipermod.available(self.cfg, lang):
+                    return {"ok": False, "engine": "piper",
+                            "err": "Piper 没有 %s 的模型（models/tts/piper/）" % lang}
+                t0 = time.time()
+                try:
+                    pcm = b"".join(self.synth.stream(text, "", lang, None, None, 30.0))
+                except Exception as e:                    # noqa: BLE001
+                    return {"ok": False, "err": str(e)[:300], "engine": "piper"}
+                info = {"ms": int((time.time() - t0) * 1000),
+                        "audio_s": round(len(pcm) / 2.0 / 24000.0, 3), "engine": "piper"}
+            else:
+                try:
+                    pcm, info = ttslocalmod.synth(self.cfg, text, lang, log=util.log)
+                except Exception as e:                    # noqa: BLE001
+                    return {"ok": False, "err": str(e)[:300], "local": ttslocalmod.status(self.cfg)}
             if body.get("play", True) and pcm:
                 dev = self._dev("out", "mon_dev", "mon")
                 threading.Thread(target=lambda: audio.play_pcm(dev, pcm, 24000,

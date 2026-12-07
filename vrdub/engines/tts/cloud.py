@@ -12,6 +12,7 @@ import time
 from ... import util
 from ...cfg import VOICE_T3
 from . import local as tts_local
+from . import piper as tts_piper
 
 PATH = "/api/v1/services/audio/tts/SpeechSynthesizer"
 MODEL = "qwen-audio-3.0-tts-plus"
@@ -41,8 +42,24 @@ class Synth:
         return {"model": MODEL, "input": inp}
 
     def engine(self) -> str:
-        """当前合成走哪边。cfg.tts_engine 只管这一处，别在调用方再判。"""
-        return "local" if str(self.cfg.get("tts_engine") or "cloud").strip().lower() == "local" else "cloud"
+        """当前合成走哪边。cfg.tts_engine 只管这一处，别在调用方再判。
+
+        cloud = 云端 qwen-audio-3.0-tts-plus（默认，音色像真人、要网络）
+        local = 本地 llama-server + Qwen3-TTS GGUF（要显存、首音=整句）
+        piper = 本地 Piper ONNX（CPU、零显存、中/日固定音色、秒回）
+        """
+        v = str(self.cfg.get("tts_engine") or "cloud").strip().lower()
+        if v == "local":
+            return "local"
+        if v == "piper":
+            return "piper"
+        return "cloud"
+
+    def _piper(self):
+        p = getattr(self, "_piper_obj", None)
+        if p is None:
+            p = self._piper_obj = tts_piper.PiperTTS(self.cfg, self.log)
+        return p
 
     def _local_try(self, text, lang, timeout):
         """本地档试一次：成功返回 pcm(bytes)，失败返回 None（原因已写日志）。
@@ -64,6 +81,17 @@ class Synth:
         本地档没有流式（llama-tts 写完整个 wav 才落盘），所以整段一次 yield，
         首包 = 总耗时 ≈ 5 s 载入 + 合成。
         """
+        if self.engine() == "piper":
+            # 本地 Piper：先试它，出不了声（没模型/依赖缺）这一句再走云端
+            got = False
+            try:
+                for ch in self._piper().stream(text, voice, lang, rate, tags):
+                    got = True
+                    yield ch
+            except Exception as e:                        # noqa: BLE001
+                self.log("本地 Piper 合成失败（%s），这一句改走云端" % str(e)[:160], "warn", "tts")
+            if got:
+                return
         if self.engine() == "local":
             if bool(self.cfg.get("tts_local_server", True)):
                 got = False

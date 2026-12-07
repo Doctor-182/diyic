@@ -10,12 +10,17 @@
 from __future__ import annotations
 
 import collections
+import json
+import os
 import queue
+import subprocess
+import sys
 import threading
 import time
 
 import numpy as np
 
+from .. import paths as _paths
 from .. import util
 
 _pa = None
@@ -101,6 +106,58 @@ def list_devices() -> dict:
     return {"input": ins, "output": outs, "loop": loops}
 
 
+_FRESH = {"t": 0.0, "d": None}
+_FRESH_TTL = 2.0
+
+
+def list_devices_fresh(wait: float = 8.0) -> dict:
+    """用「新起的子进程」重新枚举一次设备，专门用来发现热插拔。
+
+    为什么必须换进程：PortAudio 只在 Pa_Initialize 时把 WASAPI 设备表装进来，
+    父进程那个常驻实例（pa_inst）之后新插上的耳机、声卡不会自己出现 —— 实测
+    「插上耳机后下拉里永远没有它，重启后端才有」。子进程是一次全新的
+    Pa_Initialize，看到的就是当下真实的设备表。
+
+    代价是一次 python 启动（约 0.4 s），所以只在手动刷新、设备看门狗、
+    按名字找不到设备这三处调用，并带 2 s 结果缓存。
+    """
+    now = time.time()
+    if _FRESH["d"] is not None and (now - _FRESH["t"]) < _FRESH_TTL:
+        return _FRESH["d"]
+    try:
+        env = dict(os.environ)
+        root = str(_paths.ROOT)
+        pp = env.get("PYTHONPATH") or ""
+        env["PYTHONPATH"] = root + ((os.pathsep + pp) if pp else "")
+        env["PYTHONIOENCODING"] = "utf-8"
+        cp = subprocess.run([sys.executable or "python", "-m", "vrdub.audio.probe_dev"],
+                            cwd=root, env=env, timeout=max(2.0, float(wait)),
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        txt = (cp.stdout or b"").decode("utf-8", "replace")
+        line = ""
+        for ln in txt.splitlines():
+            ln = ln.strip()
+            if ln.startswith("{"):
+                line = ln
+        d = json.loads(line) if line else None
+        if isinstance(d, dict) and ("input" in d or "output" in d):
+            _FRESH.update({"t": now, "d": d})
+            return d
+        err = (cp.stderr or b"").decode("utf-8", "replace").strip()[-200:]
+        util.log(f"重新枚举音频设备没拿到结果（{err or '空输出'}），沿用旧列表", "warn", "audio")
+    except Exception as e:                            # noqa: BLE001
+        util.log(f"重新枚举音频设备失败（{e!r}），沿用旧列表", "warn", "audio")
+    d = list_devices()
+    _FRESH.update({"t": now, "d": d})
+    return d
+
+
+def invalidate_devices():
+    """把「刚枚举过」的缓存打掉，下次刷新一定真的重开子进程（用户点刷新时用）。"""
+    _FRESH.update({"t": 0.0, "d": None})
+
+
 def _bucket(kind: str) -> str:
     """kind(in/out/loop) → list_devices() 的桶名（input/output/loop）。
 
@@ -136,7 +193,19 @@ def find_by_name(kind: str, name):
     want = str(name).strip()
     if not want:
         return None
-    allv = list_devices()
+    hit = _match_name(list_devices(), kind, want)
+    if hit is not None:
+        return hit
+    # 旧表里没有：可能是刚插上的设备（PortAudio 常驻实例看不到新设备），
+    # 换个子进程重新枚举再找一次 —— 这就是「插上耳机要重启后端才认」的修法。
+    try:
+        return _match_name(list_devices_fresh(), kind, want)
+    except Exception:                                 # noqa: BLE001
+        return None
+
+
+def _match_name(allv: dict, kind: str, want: str):
+    """在一份设备表里按名字找索引：先全等，再「去括号前缀」包含匹配。"""
     devs = allv.get(_bucket(kind)) or []
     if kind == "loop":
         # 回环桶里只有 *[Loopback] 设备；但 B 链常常该听「虚拟线的录音端」
@@ -183,6 +252,10 @@ def resolve(kind: str, idx: int):
             pass
     devs = list_devices()
     want = devs[_bucket(kind)]
+    if not want:
+        # 常驻实例的设备表空了（拔了设备 / 刚插上还没进来）：换进程重新枚举
+        devs = list_devices_fresh()
+        want = devs[_bucket(kind)]
     if kind == "out":
         for d in want:
             if "CABLE Input" in d["name"] and "16ch" not in d["name"]:
