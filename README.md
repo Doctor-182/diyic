@@ -23,7 +23,9 @@ vrdub/            程序本体（一个包，一条进程起全部）
   hud.py danmaku.py   浮窗与弹幕（独立 Qt 进程，抓屏不可见）
   paths.py cfg.py     路径策略与配置（用户目录 / 热改 / 迁移）
   server.py bus.py    标准库 HTTP + SSE，单机只绑 127.0.0.1:8899
+work-vrc-diyic-frontend/
   web/            控制台（纯静态，无构建步骤）
+  openapi/        接口文档与 api2doc 启动器
 scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
 tools/dev/        一次性探针（调试记录，随时可删）
@@ -490,7 +492,6 @@ vrdub/
   spkui.py           说话人窗口：起名、删人、门限/合并/最多几人热调
   uiapi.py           Qt 窗口轮询后端的小工具（get/post + 信号）
   net.py             云端 HTTP：借出即独占的连接池
-  web/               网页控制台（原生 JS，无框架，断网可用）
 docs/PROTOCOL.md     接口契约（全部路由 + SSE + 段 schema）
 docs/音频事件与断句.md  SenseVoice 的 AED/SER 实测、断句方案取舍、复现命令
 docs/识别引擎.md     引擎选型、三档 GGUF、实测数字（选型只信这里）
@@ -583,4 +584,3 @@ run.bat
 **子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker` 都是同一个 `VRDub.exe --child <名字>` 再进来一次（`vrdub/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
 
 **改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就 `run.bat` 跑源码，两条路共用同一套用户目录。
-

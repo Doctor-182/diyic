@@ -21,7 +21,6 @@ from . import version
 PORT = int(os.environ.get("VRDUB_PORT") or 8899)
 from . import paths as _paths
 
-WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 OUT = _paths.OUT
 _CT = {"html": "text/html; charset=utf-8", "js": "application/javascript; charset=utf-8",
        "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
@@ -314,3 +313,27 @@ class Server:
                 self.httpd.server_close()
         except Exception:
             pass
+
+
+def _web_dir():
+    """按“环境变量、打包目录、源码同级前端目录”的顺序定位静态页面。"""
+    import sys
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    candidates = []
+    env = os.environ.get("VRDUB_WEB_DIR")
+    if env:
+        candidates.append(env)
+    meipass = getattr(sys, "_MEIPASS", "")
+    if meipass:
+        candidates.append(os.path.join(meipass, "web"))
+    # 开发时后端与 work-vrc-diyic-frontend 是同级目录，页面不再放在 vrdub 包内。
+    repo_root = os.path.dirname(os.path.dirname(here))
+    candidates.append(os.path.join(repo_root, "work-vrc-diyic-frontend", "web"))
+    for path in candidates:
+        if os.path.isdir(path):
+            return os.path.abspath(path)
+    return os.path.abspath(candidates[-1])
+
+
+WEB = _web_dir()

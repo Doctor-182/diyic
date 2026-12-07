@@ -7,7 +7,7 @@ r"""把源码打成 Windows 程序目录（PyInstaller onedir），并补齐模�
 
 产物结构（dist\exe\VRDub\）：
     VRDub.exe            主程序（窗口子系统，没有控制台黑框）
-    _internal\           Python 运行时、8 个三方库、vrdub\web 静态页
+    _internal\           Python 运行时、8 个三方库、web 前端静态页
     models\sensevoice\  本地识别模型（228 MB）
     models\ocr\         屏幕 OCR 模型（24 MB）
 
@@ -28,6 +28,7 @@ import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
+FRONTEND = os.path.join(os.path.dirname(ROOT), "work-vrc-diyic-frontend")
 sys.path.insert(0, ROOT)
 
 from vrdub import version                      # noqa: E402
@@ -125,7 +126,7 @@ def run_pyinstaller() -> None:
         "--specpath", BUILD,
         "--paths", ROOT,
         "--paths", os.path.join(ROOT, ".pylibs"),
-        "--add-data", os.path.join(ROOT, "vrdub", "web") + ";vrdub/web",
+        "--add-data", os.path.join(FRONTEND, "web") + ";web",
         "--collect-all", "rapidocr_onnxruntime",
         "--icon", os.path.join(ROOT, "packaging", "vrdub.ico"),
         "--version-file", version_file(),

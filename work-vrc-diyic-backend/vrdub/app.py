@@ -1,11 +1,24 @@
 # -*- coding: utf-8 -*-
-"""后端总装：把 cfg / net / asr / mt / tts / audio / chains / ocr / server / hud / hotkey
-接成一个进程。启动它，网页就活了。
+"""启动文件
 
-    python -m vrdub.app            正常启动（自动开浏览器）
-    python -m vrdub.app --no-hud   不开浮窗
-    python -m vrdub.app --no-web   不开浏览器
-    python -m vrdub.app --selftest 只做本地自检（模型/设备/端点），不起链路
+下面指令在配置好模型后等价于使用 run.bat 启动：
+
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+$env:VRDUB_ROOT = (Get-Location).Path
+$env:PYTHONIOENCODING = "utf-8"
+$env:PYTHONUNBUFFERED = "1"
+& "C:\ProgramData\miniconda3\envs\work-vrc-diyic\python.exe" -m vrdub.app
+```
+
+其中 vrdub.app 本身携带以下参数：
+
+- python -m vrdub.app            正常启动，自动开浏览器
+- python -m vrdub.app --no-hud   不开浮窗
+- python -m vrdub.app --no-web   不开浏览器
+- python -m vrdub.app --selftest 只做本地自检（模型/设备/端点），不起链路 
+
+TODO：不理解 selftest 这个参数操作
 """
 from __future__ import annotations
 
@@ -2454,7 +2467,6 @@ def main(argv):
         util.log("内存不够（MemoryError）→ 退出，交给 run.bat 的循环重启", "err", "mem")
         return 9
     return 0
-
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
