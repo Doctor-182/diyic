@@ -386,12 +386,21 @@
     }
 
     // 打不开麦克风是真实会发生的状态，必须看得见（这是后端 mic.reason 里的原话）
+    // 另一种更常见：麦克风开着、流也在跑，但一直收不到声音（系统静音、选错设备、独占被抢），
+    // 这时电平条贴着底、字幕不出来，光看「麦克风开」根本猜不到原因。
+    var quiet = (mi.quiet === undefined || mi.quiet === null) ? 0 : Number(mi.quiet);
+    var noSound = on && !reason && (mi.live === false || quiet > 8);
     if (els.micWarn) {
-      els.micWarn.hidden = !reason;
+      els.micWarn.hidden = !reason && !noSound;
       if (reason) {
         setTx(els.micWarnTxt, "麦克风打不开：" + reason);
         els.micWarn.title = "后端 mic.reason：" + reason +
           "\n先换个输入设备，或看日志卡里的报错；A 链此时收不到声音。";
+      } else if (noSound) {
+        setTx(els.micWarnTxt, mi.live === false ? "麦克风没在采音" :
+          "麦克风开着，但已经 " + Math.round(quiet) + " 秒没听到任何声音");
+        els.micWarn.title = "设备 " + (mi.dev === undefined ? "?" : mi.dev) +
+          "\n常见原因：系统把它静音了、默认输入设备被换成耳机麦、别的程序独占、或者设备刚被拔插（后端会自己重开一次）";
       }
     }
     if (els.sysMic) {
@@ -1144,6 +1153,7 @@
   catch (e0) { SSECH = null; }
   var TAB_ID = Math.random().toString(36).slice(2);
   var sseLeader = false, sseFails = 0, sseLastEv = Date.now(), leaderTimer = 0, followTimer = 0;
+  var reconnectTimer = 0, sseBackoff = 1500, sseOpenAt = 0;
 
   function sseBroadcast(msg) {
     if (!SSECH) return;
@@ -1186,13 +1196,35 @@
     };
   }
 
+  /* 自己排一条重连。为什么必须有它：EventSource 只有在「网络错误」时才会按
+     retry: 3000 原生重连；一旦服务端回了非 200（后端正在重启、端口被占、代理
+     502），浏览器直接把 readyState 置 2（CLOSED）并不再重试，页面就永久停在
+     「重连中…」——电平条和字幕再也不动，只能手动刷新（用户 2026-12-08 报的
+     就是这个）。所以只要看到 CLOSED，就由这里退避重来。 */
+  function scheduleReconnect(why) {
+    if (st.demo || reconnectTimer) return;
+    var d = sseBackoff;
+    sseBackoff = Math.min(10000, Math.round(sseBackoff * 1.8));
+    setConn("warn", "重连中…（" + Math.round(d / 1000) + " s 后重试）");
+    if (why) report("事件通道重连", why + "，" + Math.round(d / 1000) + " s 后重开");
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = 0;
+      connectSSE();
+    }, d);
+  }
+
   function openSSE() {
     var es;
     try { es = new EventSource(api("/api/events")); }
-    catch (e) { log("err", "事件通道建立失败：" + e.message); return; }
+    catch (e) { log("err", "事件通道建立失败：" + e.message); scheduleReconnect("建立失败"); return; }
     st.sse = es;
+    sseOpenAt = 0;
     es.onopen = function () {
       sseFails = 0;
+      sseBackoff = 1500;
+      sseOpenAt = Date.now();
+      clearTimeout(reconnectTimer);
+      reconnectTimer = 0;
       stopPollFallback();
       setConn("ok", liveText());
       log("info", "事件通道已连接");
@@ -1209,9 +1241,14 @@
         report("事件通道连断三次，转轮询", "ready=" + es.readyState + " tab=" + TAB_ID);
         startPollFallback();          // 事件通道废了也别让控制台变成「一直重连」
       }
-      setConn("warn", fbTimer ? "轮询模式（事件通道连不上）" : "重连中…（不依赖页面定时器）");
+      setConn("warn", fbTimer ? "轮询模式（事件通道连不上）" : "重连中…");
       if (sseFails === 1 || sseFails % 5 === 0) {
-        log("warn", "事件通道断开第 " + sseFails + " 次，交给浏览器自己重连");
+        log("warn", "事件通道断开第 " + sseFails + " 次" +
+                    (es.readyState === 2 ? "（浏览器已放弃，稍后自己重开）" : "（交给浏览器重连）"));
+      }
+      if (es.readyState === 2) {          // CLOSED：浏览器不会再试，必须自己来
+        if (st.sse === es) st.sse = null;
+        scheduleReconnect("连接已被浏览器关闭");
       }
       /* 这里刻意不 close / 不自己排重连：EventSource 会按服务端发的 retry: 3000
          原生重连，这条重连不经过页面定时器——后台标签页被系统降频（Edge 睡眠
@@ -1222,6 +1259,8 @@
 
   function disconnectSSE() {
     clearTimeout(leaderTimer);
+    clearTimeout(reconnectTimer);
+    reconnectTimer = 0;
     if (st.sse) { try { st.sse.close(); } catch (e) {} st.sse = null; }
     clearTimeout(st.retryT);
   }
@@ -1261,14 +1300,37 @@
       connectSSE();
       return;
     }
-    if (sseLeader && st.sse && st.sse.readyState === 1 && silent > 8000) {
+    if (!sseLeader) return;                       // 正在选主，这一跳不管
+    var es2 = st.sse;
+    if (!es2) { scheduleReconnect("没有连接"); return; }
+    if (es2.readyState === 2) {                   // CLOSED：重开
+      st.sse = null;
+      scheduleReconnect("连接已关闭");
+      return;
+    }
+    if (es2.readyState === 0 && silent > 12000) { // 卡在 CONNECTING 十几秒＝这条废了
+      report("事件通道卡在连接中，重开", "静默 " + Math.round(silent / 1000) + " s");
+      try { es2.close(); } catch (e) {}
+      st.sse = null;
+      scheduleReconnect("连接超时");
+      return;
+    }
+    if (es2.readyState === 1 && silent > 8000) {
       report("事件通道静默，主动重开", "静默 " + Math.round(silent / 1000) + " s");
-      try { st.sse.close(); } catch (e) {}
+      try { es2.close(); } catch (e) {}
       st.sse = null;
       sseFails++;
       connectSSE();
     }
   }, 1000);
+
+  /* 切回这个标签页时自检一次：后台被冻结/降频过之后，页面定时器可能还没跑，
+     先确保连接是活的再让用户看着屏幕发呆。 */
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState !== "visible" || st.demo) return;
+    if (st.follow) return;
+    if (!st.sse || st.sse.readyState !== 1) connectSSE();
+  });
 
   /* ------------------------------ 全量状态 ------------------------------ */
   function applyState(s) {

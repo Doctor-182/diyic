@@ -61,6 +61,17 @@ class Synth:
             p = self._piper_obj = tts_piper.PiperTTS(self.cfg, self.log)
         return p
 
+    def _warn_once(self, key, msg):
+        """同一种失败只提醒一次：Piper 没有英语模型时，每句都写一条 warn
+        会把日志刷满（实测一段英语对话刷了几十条），用户反而看不到真问题。"""
+        s = getattr(self, "_warned", None)
+        if s is None:
+            s = self._warned = set()
+        if key in s:
+            return
+        s.add(key)
+        self.log(msg, "warn", "tts")
+
     def _local_try(self, text, lang, timeout):
         """本地档试一次：成功返回 pcm(bytes)，失败返回 None（原因已写日志）。
 
@@ -89,7 +100,9 @@ class Synth:
                     got = True
                     yield ch
             except Exception as e:                        # noqa: BLE001
-                self.log("本地 Piper 合成失败（%s），这一句改走云端" % str(e)[:160], "warn", "tts")
+                self._warn_once("piper:" + str(lang),
+                                "本地 Piper 合成失败（%s），这一句改走云端（同语种只提醒这一次）"
+                                % str(e)[:160])
             if got:
                 return
         if self.engine() == "local":

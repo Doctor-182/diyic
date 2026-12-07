@@ -49,6 +49,7 @@ class Segmenter:
         self.sr = 16000
         self.hop = 160                      # 10 ms
         self.pre = []                       # 预滚（16k 块）
+        self.pre_db = []                    # 与 pre 一一对应的块电平（开段时要搬进 buf_db）
         self.pre_ms = 250
         self.buf = []                       # 当前段的 16k 块
         self.buf_db = []                    # 与 buf 一一对应的块电平（找谷用）
@@ -95,16 +96,25 @@ class Segmenter:
             if db < self.floor + 3:
                 self.floor = 0.97 * self.floor + 0.03 * db
             self.pre.append(x16)
+            self.pre_db.append(db)
             keep_n = int(self.pre_ms / 10)
             if len(self.pre) > keep_n:
                 self.pre = self.pre[-keep_n:]
+                self.pre_db = self.pre_db[-keep_n:]
             if loud:
                 self.in_speech = True
                 self.t_on = now
                 self.last_voice = now
+                # 预滚也要带电平：buf_db 与 buf 必须一一对应，否则后面找谷
+                # （_cut_at_valley 用 self.buf_db[i] 配 self.buf[i]）会错位，
+                # 严重时 i 超过 buf_db 长度直接 IndexError（实测 B 链连续说话
+                # 6 s 触到 max_speech_b、连着 25 块预滚就必然踩到，回环回调每秒
+                # 抛上百次，B 链整段没字）。
                 self.buf = list(self.pre)
+                self.buf_db = list(self.pre_db)
                 self.buf_n = sum(b.size for b in self.buf)
                 self.pre = []
+                self.pre_db = []
                 self.spec_sent = False
                 self.last_partial = now
                 self.voice_run = 1
@@ -216,6 +226,8 @@ class Segmenter:
                 continue
             if acc + 1e-9 >= total - need and best_i >= 0:
                 break                      # 尾巴不够 min_speech 了，别再往右找
+            if i >= len(self.buf_db):
+                break                      # 兜底：两表长度若因异常路径不一致，别越界
             if self.buf_db[i] < best_db:
                 best_i, best_db = i, self.buf_db[i]
         if best_i <= 0 or best_db > med - gap:
@@ -252,6 +264,7 @@ class Segmenter:
         self.buf_db = []
         self.buf_n = 0
         self.pre = []
+        self.pre_db = []
         self.spec_sent = False
 
     def reset(self):
@@ -262,6 +275,7 @@ class Segmenter:
         """
         self._reset()
         self.pre = []
+        self.pre_db = []
 
     def flush(self):
         if self.in_speech and self.buf_n > int(self.sr * 0.3):

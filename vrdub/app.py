@@ -91,6 +91,8 @@ class App:
         self._proc_th = None
         self._proc_next = 0.0        # 下次尝试连 VRChat 的时间
         self._cap_fail = {}          # 采集流看门狗的失败计数：kind -> {"n": 次数, "next": 下次重开时刻}
+        self._mic_loud = time.time()  # 麦克风最后一次「不是死数字」的时刻（数字静音看门狗用）
+        self._mic_silent_fix = {"n": 0, "next": 0.0}
         self.seg_a = None
         self.seg_b = None
         # 分人（说话人分离）：只挂 B 链。模型不在/算失败都不影响字幕，编号只是晚到。
@@ -636,10 +638,29 @@ class App:
         except Exception:                       # noqa: BLE001
             return 0.0, -99.0, -99.0
 
+    def _cb_err(self, kind, exc):
+        """音频回调里的异常只在前几次和每 200 次记一条：回调每秒跑几百次，一处错位就能
+        刷出几万行日志（2026-12-07 实测 VAD 越界刷 44,626 行、srv.log 涨到 3.7 MB，
+        文件写锁本身还会拖慢整个后端，连带网页的事件通道看起来「不刷新」）。"""
+        try:
+            if not hasattr(self, "_cb_n"):
+                self._cb_n = {}
+            n = int(self._cb_n.get(kind, 0)) + 1
+            self._cb_n[kind] = n
+            if n <= 3 or n % 200 == 0:
+                who = "麦克风" if kind == "mic" else "回环"
+                util.log(f"{who}回调：{exc!r}（同类第 {n} 次）", "warn", "audio")
+        except Exception:                       # noqa: BLE001
+            pass
+
     def _mic_block(self, block, rate):
         try:
             mono = block.mean(axis=1) if getattr(block, "ndim", 1) == 2 else block
             _db = util.db_of(mono)
+            if _db > -110.0:                      # 只要不是死数字就记一笔（见 _cap_watch 的数字静音判据）
+                self._mic_loud = time.time()
+                if self._mic_silent_fix.get("n"):
+                    self._mic_silent_fix = {"n": 0, "next": 0.0}
             self._env_push("mic", _db)
             self._noise_tick("mic", _db)
             on = bool(self.cfg.get("mic_on", True))
@@ -659,7 +680,7 @@ class App:
             if a_on and self.seg_a is not None:
                 self.seg_a.feed(mono, rate)
         except Exception as e:                          # noqa: BLE001
-            util.log(f"麦克风回调：{e!r}", "warn", "audio")
+            self._cb_err("mic", e)
 
     def _loop_block(self, block, rate):
         try:
@@ -672,7 +693,7 @@ class App:
             if self.seg_b is not None and bool(self.cfg.get("asr_on", True)):
                 self.seg_b.feed(mono, rate)
         except Exception as e:                          # noqa: BLE001
-            util.log(f"回环回调：{e!r}", "warn", "audio")
+            self._cb_err("loop", e)
 
     # ================================================================ 周期
     def _proc_watch(self):
@@ -739,6 +760,26 @@ class App:
                     self.start_loop()
                 except Exception as e:                 # noqa: BLE001
                     util.log(f"回环重开失败：{e!r}", "warn", "audio")
+
+        # 数字静音：流活着、回调也在跑，但每块都是 -110 dB 以下的死数字（真正安静的房间
+        # 也就 -85 左右，-126 这种只可能是全零）。WASAPI 在
+        # 「插拔耳机、默认设备被别的程序改、共享格式变了」之后会这样：流不报错也不停，
+        # 只是永远吐零。实测（2026-12-08）同一个设备重新开一条流立刻有 -46 dB，所以
+        # 按「重开一次」处理——否则界面显示麦克风开着、电平条贴着底、字幕永远不出来。
+        cap = self.mic_cap
+        if cap is not None and bool(self.cfg.get("mic_on", True)):
+            quiet = now - float(getattr(self, "_mic_loud", now))
+            fx = self._mic_silent_fix
+            if quiet > 8.0 and now >= float(fx.get("next") or 0.0) and int(fx.get("n", 0)) < 2:
+                fx["n"] = int(fx.get("n", 0)) + 1
+                fx["next"] = now + 30.0
+                util.log(f"麦克风 {quiet:.0f} 秒没有任何声音（全是死数字，设备 #{cap.idx}）"
+                         f"→ 重开采集流（第 {fx['n']} 次）", "warn", "audio")
+                try:
+                    self.start_mic()
+                except Exception as e:                 # noqa: BLE001
+                    util.log(f"麦克风重开失败：{e!r}", "warn", "audio")
+                self._mic_loud = time.time()
 
     # ---------------------------------------------------------------- 内存看门狗
     # 这台机器只有 16 GB，VRChat + 本地 ASR + OCR + 两个 Qt 子进程一起跑很容易撞顶，
@@ -1507,7 +1548,13 @@ class App:
             "osc": {"on": bool(c.get("chatbox_on")), "host": c.get("osc_host"),
                     "port": c.get("osc_port"), "stat": dict(getattr(self.osc, "stat", {}) or {})},
             "last": last,
-            "mic": dict(self.bus.mic), "status": dict(self.bus.status),
+            # live：这条采集流现在真的在出数据吗（以前 bus.mic["live"] 从没人写过，
+            # 于是界面永远显示「开 · 没在采音」，看着像坏了）。quiet：多少秒没有超过 -95 dB
+            # 的声音，用来区分「流活着但一直死数字」和「就是没说话」。
+            "mic": dict(self.bus.mic,
+                        live=bool(self.mic_cap is not None and self.mic_cap.alive(2.0)),
+                        quiet=round(max(0.0, time.time() - float(getattr(self, "_mic_loud", 0.0))), 1)),
+            "status": dict(self.bus.status),
             # 注意：这里绝不能调 refiner()——它会把精修模型 load 进来，光是打开控制台
             # 就吃掉 1.1 GB 显存。只报「已经载着的」状态。
             "asr": asrd,
