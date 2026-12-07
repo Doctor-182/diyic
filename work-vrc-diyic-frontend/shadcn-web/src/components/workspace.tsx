@@ -6,9 +6,11 @@ import {
   AudioLines,
   BookOpen,
   CheckCircle2,
+  Clapperboard,
   CircleAlert,
   Gauge,
   Languages,
+  MessageSquare,
   Mic,
   MonitorPlay,
   Palette,
@@ -16,8 +18,10 @@ import {
   PanelLeftOpen,
   Radio,
   ScanLine,
+  Scissors,
   Settings,
   Sparkles,
+  SpellCheck2,
   UserRound,
   X,
 } from "lucide-react";
@@ -38,19 +42,53 @@ import { ThemeToggle } from "@/components/theme-toggle";
 
 type ViewId = "overview" | "live" | "audio" | "voice" | "overlay" | "ocr" | "settings" | "theme" | "api";
 
-const NAV: Array<{ id: ViewId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-  { id: "overview", label: "数据概览", icon: Gauge },
-  { id: "live", label: "实时转译", icon: Radio },
-  { id: "audio", label: "声音设备", icon: AudioLines },
-  { id: "voice", label: "定制人设", icon: UserRound },
-  { id: "overlay", label: "浮窗弹幕", icon: MonitorPlay },
-  { id: "ocr", label: "屏幕识别", icon: ScanLine },
-  { id: "settings", label: "配置中心", icon: Settings },
-  { id: "theme", label: "更换主题", icon: Palette },
-  { id: "api", label: "接口调试", icon: BookOpen },
+type NavItem = {
+  key: string;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+  view?: ViewId;
+};
+
+const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
+  {
+    title: "同声传译",
+    items: [
+      { key: "overview", label: "数据概览", icon: Gauge, view: "overview" },
+      { key: "live", label: "实时转译", icon: Radio, view: "live" },
+      { key: "audio", label: "声音设备", icon: AudioLines, view: "audio" },
+      { key: "voice", label: "定制人设", icon: UserRound, view: "voice" },
+      { key: "overlay", label: "浮窗弹幕", icon: MonitorPlay, view: "overlay" },
+      { key: "ocr", label: "屏幕识别", icon: ScanLine, view: "ocr" },
+    ],
+  },
+  {
+    title: "语言学习",
+    items: [
+      { key: "chat-history", label: "聊天记录", icon: MessageSquare },
+      { key: "vocab-quiz", label: "词汇抽查", icon: SpellCheck2 },
+    ],
+  },
+  {
+    title: "素材切片",
+    items: [
+      { key: "recordings", label: "游玩录播", icon: Clapperboard },
+      { key: "quick-cut", label: "快速剪辑", icon: Scissors },
+    ],
+  },
+  {
+    title: "系统设置",
+    items: [
+      { key: "settings", label: "配置中心", icon: Settings, view: "settings" },
+      { key: "theme", label: "更换主题", icon: Palette, view: "theme" },
+      { key: "api", label: "接口调试", icon: BookOpen, view: "api" },
+    ],
+  },
 ];
 
-const VALID_VIEWS = new Set<string>(NAV.map((item) => item.id));
+const NAV = NAV_GROUPS.flatMap((group) => group.items);
+const VALID_VIEWS = new Set<string>(
+  NAV.flatMap((item) => (item.view ? [item.view] : [])),
+);
 const SIDEBAR_STORAGE_KEY = "vrdub.sidebar-collapsed";
 
 function readHash(): ViewId {
@@ -211,77 +249,62 @@ export function Workspace() {
           ) : null}
         </button>
         <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-4 scrollbar-thin">
-          <p
-            className={cn(
-              "px-2 pb-1.5 text-[10px] font-medium tracking-[0.18em] text-muted-foreground uppercase",
-              sidebarCollapsed && "sr-only",
-            )}
-          >
-            核心功能
-          </p>
-          {NAV.slice(0, 6).map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                aria-current={view === item.id ? "page" : undefined}
-                aria-label={item.label}
-                title={item.label}
+          {NAV_GROUPS.map((group, groupIndex) => (
+            <React.Fragment key={group.title}>
+              <p
                 className={cn(
-                  "relative flex w-full items-center rounded-lg py-2 text-sm transition-colors",
-                  sidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
-                  view === item.id
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                  "px-2 pb-1.5 text-[10px] font-medium tracking-[0.18em] text-muted-foreground uppercase",
+                  groupIndex > 0 && "pt-4",
+                  sidebarCollapsed && "sr-only",
                 )}
               >
-                <Icon className="size-4" />
-                {!sidebarCollapsed ? item.label : null}
-                {item.id === "live" && anyRunning ? (
-                  <span
+                {group.title}
+              </p>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const target = item.view;
+                const unavailable = !target;
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={unavailable}
+                    onClick={() => {
+                      if (target) navigate(target);
+                    }}
+                    aria-current={target === view ? "page" : undefined}
+                    aria-label={unavailable ? `${item.label}，功能建设中` : item.label}
+                    title={unavailable ? `${item.label}（建设中）` : item.label}
                     className={cn(
-                      "size-1.5 animate-pulse rounded-full bg-emerald-400",
-                      sidebarCollapsed ? "absolute top-1.5 right-1.5" : "ml-auto",
+                      "relative flex w-full items-center rounded-lg py-2 text-sm transition-colors",
+                      sidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
+                      target === view
+                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
+                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                      unavailable && "cursor-not-allowed opacity-55 hover:bg-transparent hover:text-muted-foreground",
                     )}
-                    aria-hidden="true"
-                  />
-                ) : null}
-              </button>
-            );
-          })}
-          <p
-            className={cn(
-              "px-2 pt-4 pb-1.5 text-[10px] font-medium tracking-[0.18em] text-muted-foreground uppercase",
-              sidebarCollapsed && "sr-only",
-            )}
-          >
-            系统设置
-          </p>
-          {NAV.slice(6).map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigate(item.id)}
-                aria-current={view === item.id ? "page" : undefined}
-                aria-label={item.label}
-                title={item.label}
-                className={cn(
-                  "flex w-full items-center rounded-lg py-2 text-sm transition-colors",
-                  sidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
-                  view === item.id
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                <Icon className="size-4" />
-                {!sidebarCollapsed ? item.label : null}
-              </button>
-            );
-          })}
+                  >
+                    <Icon className="size-4" />
+                    {!sidebarCollapsed ? item.label : null}
+                    {!sidebarCollapsed && unavailable ? (
+                      <span className="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-[9px] leading-none text-muted-foreground">
+                        待上线
+                      </span>
+                    ) : null}
+                    {!unavailable && item.key === "live" && anyRunning ? (
+                      <span
+                        className={cn(
+                          "size-1.5 animate-pulse rounded-full bg-emerald-400",
+                          sidebarCollapsed ? "absolute top-1.5 right-1.5" : "ml-auto",
+                        )}
+                        aria-hidden="true"
+                      />
+                    ) : null}
+                  </button>
+                );
+              })}
+            </React.Fragment>
+          ))}
         </nav>
         <div
           className={cn(
@@ -361,19 +384,27 @@ export function Workspace() {
         </header>
 
         <div className="flex gap-1 overflow-x-auto border-b bg-background px-3 py-2 lg:hidden scrollbar-none">
-          {NAV.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => navigate(item.id)}
-              className={cn(
-                "shrink-0 rounded-full px-3 py-1.5 text-xs transition-colors",
-                view === item.id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
-              )}
-            >
-              {item.label}
-            </button>
-          ))}
+          {NAV.map((item) => {
+            const target = item.view;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                disabled={!target}
+                onClick={() => {
+                  if (target) navigate(target);
+                }}
+                title={target ? item.label : `${item.label}（建设中）`}
+                className={cn(
+                  "shrink-0 rounded-full px-3 py-1.5 text-xs transition-colors",
+                  target === view ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted",
+                  !target && "cursor-not-allowed opacity-45 hover:bg-transparent",
+                )}
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
 
         <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8">{page}</main>
