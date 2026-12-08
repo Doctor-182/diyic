@@ -45,7 +45,12 @@ function DeviceSelect({
   placeholder: string;
 }) {
   return (
-    <Select value={value === undefined ? undefined : String(value)} onValueChange={(next) => onChange(String(next))}>
+    <Select
+      value={value == null ? null : String(value)}
+      onValueChange={(next) => {
+        if (next != null) onChange(String(next))
+      }}
+    >
       <SelectTrigger className="w-full">
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
