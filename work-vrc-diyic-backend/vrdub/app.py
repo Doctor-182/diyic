@@ -18,21 +18,9 @@ $env:PYTHONUNBUFFERED = "1"
 & "C:\ProgramData\miniconda3\envs\work-vrc-diyic\python.exe" -m vrdub.app
 ```
 
-其中 `vrdub.app` 支持以下参数：
-
-  - `python -m vrdub.app`            正常启动，只监听 API，不打开浏览器
-  - `python -m vrdub.app --no-hud`   不开浮窗、弹幕、原位浮现、悬浮球、说话人窗口
-  - `python -m vrdub.app --selftest` 只做本地自检（模型/设备/端点），不起链路
-- `python -m vrdub.app --force`    跳过单实例锁，强制再起一个后端（排障用）
-
-`--selftest` 不是“把应用跑起来再检查”，而是完全不进入常驻循环：
-它只构造一次 `App`，依次检查 `Python`、`numpy`、密钥、本地 `ASR`、音频设备、
-`TTS→ASR` 回环、云端翻译，把结果写到 `out/selftest.md` 后退出。
-因此它不会开麦克风、不会连 `VRChat`、不会启动任何 `Qt` 窗口。
-
 代码按 `# ==== 分区名` 切开，从上到下依次是：
 启动、音频、周期任务、小窗口、浮窗、状态、密钥、改配置、麦克风/链、
-音色/试听、`OCR`、退出、自检。排障时先搜分区名，再找对应方法即可。
+音色/试听、`OCR`、退出。排障时先搜分区名，再找对应方法即可。
 """
 from __future__ import annotations
 
@@ -65,7 +53,6 @@ from vrdub.core import util
 from vrdub.core import version
 from vrdub.core import paths as pathmod
 from vrdub.runtime import child as childmod
-from vrdub.asr import asr as asr_mod
 from vrdub.asr import asr_gguf
 from vrdub.core import vram as vrammod
 from vrdub.audio import speaker as speakermod
@@ -98,12 +85,11 @@ class App:
     `ball`、`spkui` 不接管道，靠 HTTP 轮询后端。
     """
 
-    def __init__(self, use_hud=True):
+    def __init__(self):
         # ---- 进程级状态 -------------------------------------------------
         self.t0 = time.time()
         self.cfg = cfgmod.Cfg()
         self.bus = busmod.Bus()
-        self.use_hud = use_hud
         self.stopping = False
 
         # ---- 云端客户端 -------------------------------------------------
@@ -223,12 +209,11 @@ class App:
         self.server = srvmod.Server(self)
         port = self.server.start()
 
-        # `use_hud` 是命令行总开关（--no-hud），具体某一类窗口再由配置决定。
-        if self.use_hud and self.cfg.get("hud_on", True):
+        if self.cfg.get("hud_on", True):
             self.hud_start()
-        if self.use_hud and self.cfg.get("danmaku", True):
+        if self.cfg.get("danmaku", True):
             self.danmaku_start()
-        if self.use_hud and self.cfg.get("ocr_overlay", True):
+        if self.cfg.get("ocr_overlay", True):
             self.overlay_start()
         # 小窗口：悬浮球（点开改语言/设备、打一句中文发聊天框）+ 说话人名单窗口。
         # 它们不接 stdin 管道，全部靠 HTTP 轮询后端，所以和后端谁先谁后都没关系。
@@ -821,17 +806,17 @@ class App:
                     pass
                 self.danmaku_send({"op": "ping"})
                 self.overlay_send({"op": "ping"})
-                if self.cfg.get("hud_on", True) and self.use_hud:
+                if self.cfg.get("hud_on", True):
                     if self.hud is None or self.hud.poll() is not None:
                         self.hud_start()
                 elif self.hud is not None:
                     self.hud_stop()
-                if self.cfg.get("danmaku", True) and self.use_hud:
+                if self.cfg.get("danmaku", True):
                     if self.danmaku is None or self.danmaku.poll() is not None:
                         self.danmaku_start()
                 elif self.danmaku is not None:
                     self.danmaku_stop()
-                if self.cfg.get("ocr_overlay", True) and self.use_hud:
+                if self.cfg.get("ocr_overlay", True):
                     if self.overlay is None or self.overlay.poll() is not None:
                         self.overlay_start()
                     else:
@@ -840,7 +825,7 @@ class App:
                     self.overlay_stop()
                 for nm, key in (("ball", "ball_on"), ("spkui", "spkui_on")):
                     p = self._ui.get(nm)
-                    if bool(self.cfg.get(key, True)) and self.use_hud:
+                    if bool(self.cfg.get(key, True)):
                         if p is None or p.poll() is not None:
                             self.ui_start(nm)
                     elif p is not None and p.poll() is None:
@@ -855,7 +840,7 @@ class App:
         （/api/state、/api/spk、/api/text_send），所以不需要 ping 保活、也不需要
         往下推配置——界面自己拉。好处是后端重启（端口不变）它们能自己缓过来。
         """
-        if not self.use_hud or not childmod.exists(name):
+        if not childmod.exists(name):
             return False
         cur = self._ui.get(name)
         if cur is not None and cur.poll() is None:
@@ -909,8 +894,6 @@ class App:
     def hud_start(self):
         """启动 Qt 浮窗子进程，并通过 stdin 下发第一帧配置。"""
         self.hud_stop()
-        if not self.use_hud:
-            return
         if not childmod.exists("hud"):
             util.log("hud 子程序不在，浮窗跳过", "warn", "hud")
             return
@@ -989,7 +972,7 @@ class App:
     def overlay_start(self):
         """启动 C 链“原文/译文原位浮现”窗口，并下发显示参数。"""
         self.overlay_stop()
-        if not self.use_hud or not bool(self.cfg.get("ocr_overlay", True)):
+        if not bool(self.cfg.get("ocr_overlay", True)):
             return
         if not childmod.exists("ocr_overlay"):
             util.log("ocr_overlay 子程序不在，原位浮现跳过", "warn", "overlay")
@@ -1098,8 +1081,6 @@ class App:
     def danmaku_start(self):
         """启动弹幕窗口；弹幕与浮窗是两条独立的 Qt 子进程。"""
         self.danmaku_stop()
-        if not self.use_hud:
-            return
         if not childmod.exists("danmaku"):
             util.log("danmaku 子程序不在，弹幕跳过", "warn", "danmaku")
             return
@@ -1690,7 +1671,7 @@ class App:
                 self.hud_stop()
         if keys & {"ocr_overlay", "ocr_overlay_src", "ocr_hold", "ocr_fade", "ocr_font",
                     "ocr_max_live", "ocr_region"}:
-            if self.cfg.get("ocr_overlay", True) and self.use_hud:
+            if self.cfg.get("ocr_overlay", True):
                 if self.overlay is None or self.overlay.poll() is not None:
                     self.overlay_start()
                 else:
@@ -1701,7 +1682,7 @@ class App:
                                     else "关"), "info", "overlay")
         if keys & {"danmaku", "danmaku_speed", "danmaku_lanes", "danmaku_top",
                    "danmaku_max", "danmaku_scale", "danmaku_alpha", "danmaku_style"}:
-            if self.cfg.get("danmaku", True) and self.use_hud:
+            if self.cfg.get("danmaku", True):
                 if self.danmaku is None or self.danmaku.poll() is not None:
                     self.danmaku_start()
                 else:
@@ -1714,7 +1695,7 @@ class App:
             for nm in ("ball", "spkui"):
                 if (nm + "_on") not in keys:
                     continue
-                if self.cfg.get(nm + "_on", True) and self.use_hud:
+                if self.cfg.get(nm + "_on", True):
                     self.ui_start(nm)
                 else:
                     self.ui_stop(nm)
@@ -2443,80 +2424,6 @@ class App:
         time.sleep(0.2)
         os._exit(0)
 
-    # ================================================================ 自检
-    def run_selftest(self):
-        """不起链路，把「能不能用」一次性验干净，报告写到 out/selftest.md。"""
-        rows = []
-        ok_all = True
-
-        def add(name, ok, detail):
-            nonlocal ok_all
-            ok_all = ok_all and bool(ok)
-            rows.append((name, "OK" if ok else "FAIL", detail))
-            util.log(f"自检 {name}: {'OK' if ok else 'FAIL'} {detail}", "info" if ok else "err", "check")
-
-        import platform
-        import numpy as _np
-        add("python", sys.version_info >= (3, 10), platform.python_version())
-        add("numpy", True, _np.__version__)
-        add("key", bool(self.cfg.key), ("…" + self.cfg.key[-6:]) if self.cfg.key else "缺 .env.local")
-        try:
-            self.asr.local.ready()
-            add("local-asr", self.asr.local.ready(), self.asr.local.note)
-        except Exception as e:                          # noqa: BLE001
-            add("local-asr", False, repr(e))
-        try:
-            devs = self.devices()
-            add("devices", bool(devs["input"] and devs["output"]),
-                f"in {len(devs['input'])} / out {len(devs['output'])} / loop {len(devs['loop'])}")
-            for k, key in (("mic", "mic_dev"), ("out", "out_dev"), ("loop", "loop_dev")):
-                i = int(self.cfg.get(key))
-                add("dev-" + k, audio.resolve("in" if k == "mic" else ("out" if k == "out" else "loop"), i) == i,
-                    f"#{i}")
-        except Exception as e:                          # noqa: BLE001
-            add("devices", False, repr(e))
-        # 合成 → 识别 回环（同一段话，验证两端都活着）
-        try:
-            pcm, first, total = self.synth.synth("今日は少し遅れちゃった、ごめんね。", self.cfg.get("voice"),
-                                                 "ja")
-            add("tts", len(pcm) > 4000, f"首包 {first:.0f}ms / 共 {total:.0f}ms / "
-                                        f"{len(pcm)/48000:.2f}s 音频")
-            p = os.path.join(cfgmod.OUT, "selftest_tts.wav")
-            import wave
-            with wave.open(p, "wb") as w:
-                w.setnchannels(1)
-                w.setsampwidth(2)
-                w.setframerate(24000)
-                w.writeframes(pcm)
-            x = util.pcm16_to_float(pcm)
-            x16 = asr_mod.as_i16(util.resample(x, 24000, 16000))
-            t0 = time.time()
-            r = self.asr.cloud.transcribe(x16)
-            add("cloud-asr", bool(r["text"]), f"{r['ms']:.0f}ms · {r['text'][:40]}")
-            if self.asr.local.ready():
-                lt = self.asr.local.transcribe(x16, "ja")
-                add("local-asr-run", bool(lt), f"{lt[:40]}")
-        except Exception as e:                          # noqa: BLE001
-            add("tts", False, repr(e))
-        try:
-            t0 = time.time()
-            r = self.mt.translate("我今天可能要迟到十分钟，你们先开吧。", src="zh", dst="ja",
-                                  card=self.cfg.get("card"),
-                                  custom=str(self.cfg.get("persona_custom") or ""))
-            add("mt", bool(r["text"]), f"{r['ms']:.0f}ms · {r['text'][:44]}")
-        except Exception as e:                          # noqa: BLE001
-            add("mt", False, repr(e))
-        # 报告
-        lines = ["# 自检报告 " + time.strftime("%Y-%m-%d %H:%M:%S"), "",
-                 "| 项 | 结果 | 细节 |", "|---|---|---|"]
-        lines += [f"| {n} | {s} | {d} |" for n, s, d in rows]
-        fp = os.path.join(cfgmod.OUT, "selftest.md")
-        with open(fp, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(lines) + "\n")
-        util.log(("自检全部通过 " if ok_all else "自检有失败项 ") + fp, "info" if ok_all else "err", "check")
-        print("\n".join(lines))
-        return ok_all
-
     def run_forever(self):
         """启动后进入命令行控制循环；没有 TTY 时 `readline()` 返回空，继续等待。"""
         self.start()
@@ -2567,22 +2474,23 @@ def _single_instance():
 
 
 def main(argv):
-    """解析参数、拿单实例锁、构造 `App`，再按 `--selftest` 或常驻模式运行。"""
+    """处理子进程入口、拿单实例锁、构造 `App`，然后进入常驻循环。"""
     rc_child = childmod.run_if_child(argv)
     if rc_child is not None:
         return rc_child
+    # 旧的三个启动开关已经移除，不能再让它们悄悄改变启动行为。
+    removed = [a for a in argv if a in ("--no-hud", "--selftest", "--force")]
+    if removed:
+        print("参数已移除：%s；只支持 python -m vrdub.app" % "、".join(removed))
+        return 2
     if os.environ.get("VRDUB_PARENT_WATCH") == "1":
         childmod.watch_parent()
-    use_hud = "--no-hud" not in argv
-    if "--force" not in argv and not _single_instance():
+    if not _single_instance():
         # 已有实例时不再起第二个后端；前端由开发者自己启动。
         url = "http://127.0.0.1:%d/" % srvmod.PORT
         print("已经有一个 vrdub API 在跑了：%s （日志 %s）" % (url, util.OUT))
         return 0
-    app = App(use_hud=use_hud)
-    if "--selftest" in argv:
-        app.run_selftest()
-        return 0
+    app = App()
     try:
         app.run_forever()
     except MemoryError:

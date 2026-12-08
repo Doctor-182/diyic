@@ -25,7 +25,7 @@ vrdub/            程序本体（一个包，一条进程起全部）
   runtime/        标准库 HTTP + SSE、子进程入口、热键、OSC
 work-vrc-diyic-frontend/
   shadcn-web/     控制台（`Next.js` + `React` + `shadcn/ui`，需构建）
-scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
+scripts/          启动/评测/守护脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
 tests/            真值表：回声判定、云端优先、语言闸、翻译质量
 models/           本地模型（权重不入库，见 tools/fetch_models.py）
@@ -467,7 +467,6 @@ python tools/asr_ab.py --list
 
 ```
 run.bat              只启动后端 API（不打开浏览器）
-scripts\检查环境.bat   真调一次识别 / 翻译 / 合成，写 out/selftest.md
 scripts\评测.bat       设备闭环 + 延迟评测，写 out/bench.md
 scripts\延迟报表.bat   各阶段延迟均值/p50/p90（跑一段之后用它扒数据）
 vrdub/
@@ -485,7 +484,7 @@ docs/               001 内容分析、002 工艺排查、003 链路追踪、004
 models/              本地模型：sensevoice/、ocr/
 tools/               开发期探针（mt_quality / tts_micro / live_loop / ocr_probe …）
 tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用子密钥打你的网关
-out/                 自检报告、评测报告、截图、录音、日志
+out/                 评测报告、截图、录音、日志
 ```
 
 ---

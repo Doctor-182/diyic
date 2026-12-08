@@ -139,7 +139,6 @@ while ($true) {
     Write-Log "[后端退出 rc=$rc] 2 秒后自动重启（第 $try 次）…"
     if ($try -ge 20) {
         Write-Log "[连续崩了 20 次，停下来] 主日志在 $vrdubHome\out\srv.log"
-        Write-Log "先跑 scripts\检查环境.bat（结果写 $vrdubHome\out\selftest.md）。"
         Write-Log "按 Enter 退出"
         [void](Read-Host)
         break

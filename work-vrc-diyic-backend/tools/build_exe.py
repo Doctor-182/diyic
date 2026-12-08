@@ -209,7 +209,7 @@ def dir_size(path: str) -> float:
 
 
 def smoke() -> bool:
-    """真空跑一次：独立用户目录 + 关浮窗，等 /api/health，再收尸。"""
+    """真空跑一次：独立用户目录，等 /api/health，再收尸。"""
     exe = os.path.join(APP_DIR, "VRDub.exe")
     if not os.path.isfile(exe):
         log("没有 %s" % exe)
@@ -221,7 +221,7 @@ def smoke() -> bool:
     env["VRDUB_HOME"] = home
     env["VRDUB_PORT"] = str(SMOKE_PORT)
     log("冒烟：启动 %s（用户目录 %s）" % (exe, home))
-    p = subprocess.Popen([exe, "--no-hud"], cwd=APP_DIR, env=env,
+    p = subprocess.Popen([exe], cwd=APP_DIR, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ok = False
     import urllib.request
