@@ -280,8 +280,8 @@ export function Workspace() {
                       sidebarCollapsed ? "justify-center px-0" : "gap-2.5 px-2.5",
                       target === view
                         ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      unavailable && "cursor-not-allowed opacity-55 hover:bg-transparent hover:text-muted-foreground",
+                        : "text-sidebar-foreground hover:bg-muted",
+                      unavailable && "cursor-not-allowed opacity-55 hover:bg-transparent hover:text-sidebar-foreground",
                     )}
                   >
                     <Icon className="size-4" />

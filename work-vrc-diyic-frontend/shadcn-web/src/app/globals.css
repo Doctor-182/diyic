@@ -4,7 +4,14 @@
 
 @custom-variant dark (&:is(.dark *));
 
-:root {
+/*
+ * 主题预览卡需要在自己的子树里模拟“候选主题 + 当前明暗模式”。
+ * 因此把 .theme-preview 和 :root 放在同一组：预览卡会在本地重新计算
+ * --background、--card、--sidebar 等语义变量，而不是继承页面根节点的颜色。
+ */
+:root,
+.theme-preview,
+[data-theme] {
   --radius: 0.625rem;
 
   --theme-50: oklch(98.5% 0 0);
@@ -19,7 +26,9 @@
   --theme-900: oklch(20.5% 0 0);
   --theme-950: oklch(14.5% 0 0);
 
-  --background: var(--theme-50);
+  /* 明亮模式不再用接近纯白的 50 级做页面底色：官方基础色在 50 级几乎都是白色，
+     切换 Stone、Mist、Olive 时肉眼看不出来，因此页面用 100 级、侧栏用 200 级。 */
+  --background: var(--theme-100);
   --foreground: var(--theme-950);
   --card: var(--theme-50);
   --card-foreground: var(--theme-950);
@@ -27,34 +36,38 @@
   --popover-foreground: var(--theme-950);
   --primary: var(--theme-900);
   --primary-foreground: var(--theme-50);
-  --secondary: var(--theme-100);
+  --secondary: var(--theme-200);
   --secondary-foreground: var(--theme-900);
-  --muted: var(--theme-100);
+  --muted: var(--theme-200);
   --muted-foreground: var(--theme-500);
-  --accent: var(--theme-100);
+  --accent: var(--theme-200);
   --accent-foreground: var(--theme-900);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: var(--theme-200);
-  --input: var(--theme-200);
+  --border: var(--theme-300);
+  --input: var(--theme-300);
   --ring: var(--theme-400);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
-  --sidebar: var(--theme-50);
-  --sidebar-foreground: var(--theme-950);
+  /* 侧栏面积大，用 400 级让 Stone/Mist/Olive 的冷暖差真正看得出来；
+     选中项再用 500 级配白色文字，切换主题时反馈最明显。 */
+  --sidebar: var(--theme-400);
+  --sidebar-foreground: oklch(0 0 0);
   --sidebar-primary: var(--theme-900);
   --sidebar-primary-foreground: var(--theme-50);
-  --sidebar-accent: var(--theme-100);
-  --sidebar-accent-foreground: var(--theme-900);
-  --sidebar-border: var(--theme-200);
+  --sidebar-accent: var(--theme-500);
+  --sidebar-accent-foreground: var(--theme-50);
+  --sidebar-border: var(--theme-300);
   --sidebar-ring: var(--theme-400);
   color-scheme: light;
 }
 
-.dark {
+.dark,
+.theme-preview.dark,
+[data-theme].dark {
   --background: var(--theme-950);
   --foreground: var(--theme-50);
   --card: var(--theme-900);
@@ -80,11 +93,11 @@
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
   --sidebar: var(--theme-900);
-  --sidebar-foreground: var(--theme-50);
+  --sidebar-foreground: oklch(1 0 0);
   --sidebar-primary: var(--theme-100);
   --sidebar-primary-foreground: var(--theme-950);
   --sidebar-accent: var(--theme-800);
-  --sidebar-accent-foreground: var(--theme-50);
+  --sidebar-accent-foreground: oklch(1 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: var(--theme-500);
   color-scheme: dark;

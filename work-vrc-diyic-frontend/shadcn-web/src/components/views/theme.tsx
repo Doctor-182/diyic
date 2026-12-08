@@ -4,6 +4,7 @@
 import * as React from "react";
 import { Check, Moon, Palette, Sun } from "lucide-react";
 import { cn } from "cn";
+import { useTheme } from "next-themes";
 import { useUiTheme } from "@/components/ui-theme";
 import { PageHeader, Panel } from "@/components/ui-bits";
 import { Badge } from "@/components/ui/badge";
@@ -11,6 +12,10 @@ import { THEMES } from "@/lib/themes";
 
 export function ThemeView() {
   const { theme, setTheme } = useUiTheme();
+  const { resolvedTheme } = useTheme();
+  // resolvedTheme 在服务端和首次客户端渲染时都是 undefined，先按明亮模式渲染，
+  // 挂载后再由 next-themes 切到实际的 dark/light，避免服务端和客户端结构不一致。
+  const isDark = resolvedTheme === "dark";
 
   return (
     <div className="space-y-6">
@@ -40,29 +45,25 @@ export function ThemeView() {
                 active ? "border-primary ring-2 ring-primary/15" : "border-border",
               )}
             >
+              {/* 每张预览卡自己就是一个主题作用域：data-theme 换掉十一级灰阶，
+                  dark 类再按当前明暗模式换掉背景、卡片、侧栏等语义色。 */}
               <div
-                className="relative h-36 overflow-hidden border-b p-4"
-                style={{ backgroundColor: item.swatches[0] }}
+                data-theme={item.id}
+                className={cn("theme-preview relative h-36 overflow-hidden border-b bg-background p-4", isDark && "dark")}
               >
-                <div
-                  className="flex h-full overflow-hidden rounded-lg border shadow-sm"
-                  style={{ borderColor: item.swatches[1] }}
-                >
-                  <div
-                    className="flex w-12 flex-col gap-2 border-r p-2"
-                    style={{ backgroundColor: item.swatches[1], borderColor: item.swatches[1] }}
-                  >
-                    <span className="size-4 rounded" style={{ backgroundColor: item.swatches[2] }} />
-                    <span className="h-1.5 w-full rounded" style={{ backgroundColor: item.swatches[2], opacity: 0.55 }} />
-                    <span className="h-1.5 w-3/4 rounded" style={{ backgroundColor: item.swatches[2], opacity: 0.35 }} />
+                <div className="flex h-full overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+                  <div className="flex w-12 flex-col gap-2 border-r border-border bg-sidebar p-2">
+                    <span className="size-4 rounded bg-primary" />
+                    <span className="h-1.5 w-full rounded bg-muted-foreground/35" />
+                    <span className="h-1.5 w-3/4 rounded bg-muted-foreground/25" />
                   </div>
                   <div className="flex flex-1 flex-col gap-2 p-3">
-                    <span className="h-2 w-2/3 rounded" style={{ backgroundColor: item.swatches[2] }} />
+                    <span className="h-2 w-2/3 rounded bg-foreground/70" />
                     <div className="grid grid-cols-2 gap-2">
-                      <span className="h-8 rounded" style={{ backgroundColor: item.swatches[1] }} />
-                      <span className="h-8 rounded" style={{ backgroundColor: item.swatches[1] }} />
+                      <span className="h-8 rounded bg-muted" />
+                      <span className="h-8 rounded bg-muted" />
                     </div>
-                    <span className="mt-auto h-1.5 w-1/2 rounded" style={{ backgroundColor: item.swatches[2], opacity: 0.35 }} />
+                    <span className="mt-auto h-1.5 w-1/2 rounded bg-muted-foreground/25" />
                   </div>
                 </div>
                 {active ? (
