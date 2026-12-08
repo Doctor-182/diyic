@@ -233,14 +233,22 @@ export function ToggleRow({
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 rounded-lg border bg-card px-3 py-2.5">
-      <div className="min-w-0">
+    <div className="relative flex items-center justify-between gap-4 rounded-lg border bg-card px-3 py-2.5">
+      <button
+        type="button"
+        className="absolute inset-0 cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed"
+        onClick={() => onCheckedChange(!checked)}
+        disabled={disabled}
+        aria-label={`${checked ? "关闭" : "开启"}${title}`}
+      />
+      <div className="pointer-events-none relative min-w-0">
         <p className="text-sm font-medium">{title}</p>
         {description ? (
           <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{description}</p>
         ) : null}
       </div>
       <Switch
+        className="relative z-10"
         checked={checked}
         onCheckedChange={onCheckedChange}
         disabled={disabled}

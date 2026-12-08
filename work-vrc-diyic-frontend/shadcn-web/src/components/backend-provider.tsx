@@ -67,6 +67,28 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
   const [busy, setBusy] = React.useState<Record<string, boolean>>({});
   const [toast, setToast] = React.useState<Toast | null>(null);
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingCfg = React.useRef<Record<string, { value: ConfigValue; until: number }>>({});
+
+  const markPending = React.useCallback((patch: Record<string, ConfigValue>) => {
+    const until = Date.now() + 2500;
+    for (const [key, value] of Object.entries(patch)) {
+      pendingCfg.current[key] = { value, until };
+    }
+  }, []);
+
+  const clearPending = React.useCallback((keys: string[]) => {
+    for (const key of keys) delete pendingCfg.current[key];
+  }, []);
+
+  const withPending = React.useCallback((cfg: AppConfig): AppConfig => {
+    const next = { ...cfg };
+    const now = Date.now();
+    for (const [key, pending] of Object.entries(pendingCfg.current)) {
+      if (pending.until > now) next[key] = pending.value;
+      else delete pendingCfg.current[key];
+    }
+    return next;
+  }, []);
 
   const notify = React.useCallback((message: string, tone: Tone = "info") => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -82,7 +104,7 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
   const refresh = React.useCallback(async () => {
     try {
       const next = await getState();
-      setState(next);
+      setState({ ...next, cfg: withPending(next.cfg) });
       setConnected(true);
       setError("");
       setLastSync(Date.now());
@@ -93,7 +115,7 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [withPending]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- 首次挂载主动拉一次快照，后续全部走轮询。
@@ -127,20 +149,33 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
 
   const updateCfg = React.useCallback(
     async (patch: Record<string, ConfigValue>) => {
+      markPending(patch);
       setState((current) =>
         current ? { ...current, cfg: { ...current.cfg, ...patch } } : current,
       );
       setBusy((current) => ({ ...current, cfg: true }));
       try {
         const result = await saveCfg(patch);
+        if (result.ok === false) {
+          clearPending(Object.keys(patch));
+          if (result.cfg) {
+            setState((current) =>
+              current ? { ...current, cfg: withPending(result.cfg as AppConfig) } : current,
+            );
+          }
+          notify(result.err || "后端拒绝了这次配置修改", "error");
+          void refresh();
+          return false;
+        }
         if (result.cfg) {
           setState((current) =>
-            current ? { ...current, cfg: result.cfg as AppConfig } : current,
+            current ? { ...current, cfg: withPending(result.cfg as AppConfig) } : current,
           );
         }
         void refresh();
         return true;
       } catch (reason) {
+        clearPending(Object.keys(patch));
         notify(messageOf(reason), "error");
         void refresh();
         return false;
@@ -148,17 +183,29 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
         setBusy((current) => ({ ...current, cfg: false }));
       }
     },
-    [notify, refresh],
+    [clearPending, markPending, notify, refresh, withPending],
   );
 
   const updateChains = React.useCallback(
     async (patch: Partial<AppConfig>) => {
+      // 先改本地快照，开关在点击瞬间就响应；后端轮询回来后再以真实值为准。
+      markPending(patch as Record<string, ConfigValue>);
+      setState((current) =>
+        current ? { ...current, cfg: { ...current.cfg, ...patch } } : current,
+      );
       setBusy((current) => ({ ...current, chains: true }));
       try {
-        await saveChains(patch);
+        const result = await saveChains(patch);
+        if (result.ok === false) {
+          clearPending(Object.keys(patch));
+          notify(result.err || "后端拒绝了链路切换", "error");
+          void refresh();
+          return false;
+        }
         void refresh();
         return true;
       } catch (reason) {
+        clearPending(Object.keys(patch));
         notify(messageOf(reason), "error");
         void refresh();
         return false;
@@ -166,24 +213,43 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
         setBusy((current) => ({ ...current, chains: false }));
       }
     },
-    [notify, refresh],
+    [clearPending, markPending, notify, refresh],
   );
 
   const updateMic = React.useCallback(
     async (on: boolean) => {
+      // 麦克风开关同样先走乐观更新，避免受控 Switch 在 1.5 秒轮询前一直弹回旧值。
+      markPending({ mic_on: on });
+      setState((current) =>
+        current
+          ? {
+              ...current,
+              cfg: { ...current.cfg, mic_on: on },
+              mic: current.mic ? { ...current.mic, on, live: on ? current.mic.live : false } : current.mic,
+            }
+          : current,
+      );
       setBusy((current) => ({ ...current, mic: true }));
       try {
-        await setMic(on);
+        const result = await setMic(on);
+        if (result.ok === false) {
+          clearPending(["mic_on"]);
+          notify(result.err || "后端拒绝了麦克风切换", "error");
+          void refresh();
+          return false;
+        }
         void refresh();
         return true;
       } catch (reason) {
+        clearPending(["mic_on"]);
         notify(messageOf(reason), "error");
+        void refresh();
         return false;
       } finally {
         setBusy((current) => ({ ...current, mic: false }));
       }
     },
-    [notify, refresh],
+    [clearPending, markPending, notify, refresh],
   );
 
   const run = React.useCallback(

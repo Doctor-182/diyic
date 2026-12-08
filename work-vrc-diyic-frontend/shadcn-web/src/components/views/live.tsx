@@ -208,7 +208,11 @@ export function LiveView() {
               description="中文语音 → 日语语音，送进 VRChat 麦克风"
               checked={Boolean(cfg.out_on)}
               onCheckedChange={(checked) =>
-                void updateChains({ out_on: checked, asr_on: checked || cfg.asr_on, mt_on: checked || cfg.mt_on })
+                void updateChains({
+                  out_on: checked,
+                  asr_on: checked || Boolean(cfg.asr_on),
+                  mt_on: checked || Boolean(cfg.mt_on),
+                })
               }
             />
             <ToggleRow
@@ -216,7 +220,11 @@ export function LiveView() {
               description="VRChat 声音 → 中文字幕，不打扰原声"
               checked={Boolean(cfg.in_on)}
               onCheckedChange={(checked) =>
-                void updateChains({ in_on: checked, asr_on: checked || cfg.asr_on, mt_on: checked || cfg.mt_on })
+                void updateChains({
+                  in_on: checked,
+                  asr_on: checked || Boolean(cfg.asr_on),
+                  mt_on: checked || Boolean(cfg.mt_on),
+                })
               }
             />
             <ToggleRow
@@ -264,7 +272,7 @@ export function LiveView() {
               <TabsTrigger value="C">C 链</TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="mt-4">
+          <div className="mt-4 max-h-[min(58vh,40rem)] overflow-y-auto overscroll-contain pr-2 scrollbar-thin">
             <SentenceList
               segments={segments}
               limit={30}
