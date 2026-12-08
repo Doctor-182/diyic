@@ -25,7 +25,6 @@ vrdub/            程序本体（一个包，一条进程起全部）
   runtime/        标准库 HTTP + SSE、子进程入口、热键、OSC
 work-vrc-diyic-frontend/
   shadcn-web/     控制台（`Next.js` + `React` + `shadcn/ui`，需构建）
-  openapi/        接口文档与 api2doc 启动器
 scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
 tests/            真值表：回声判定、云端优先、语言闸、翻译质量
