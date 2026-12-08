@@ -3,7 +3,7 @@
 把我说的中文**边说我边用日语说出来**（我的克隆音色），把对方说的日语**实时变中文字幕**，对方打的字**识别成中文浮在原文位置**。
 延迟：**我说完最后一句 → 对方听到日语，中位 0.46–0.85 s，长句最差 p90 1.1–2.7 s（最好的一句 0.17 s，部分句子我还没说完就开口了）**；对方说完 → 中文字幕 **0.30 s**。这是本机 8 次评测的分布（p50 0.46 / 0.48 / 0.55 / 0.63 / 0.84 / 0.85 / 1.38 s；p90 1.11–2.73 s），抖动几乎全来自云端 ASR 与 TTS 首包（ASR 0.4–3.2 s、TTS 0.74–1.20 s），逐句数据在 `out/bench.md`。
 
-不用点任何按钮就能用：双击 `run.bat` → 浏览器打开控制台 → 直接对着麦克风说话。
+前后端分开启动：双击 `run.bat` 只起后端 API；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
 
 > **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PySide6`（锁版本见 `requirements.txt`；也可以把依赖装进项目下的 `.pylibs\`，脚本会自动优先用它）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
@@ -24,7 +24,7 @@ vrdub/            程序本体（一个包，一条进程起全部）
   ui/             浮窗、弹幕、悬浮球、说话人窗口（独立 Qt 进程）
   runtime/        标准库 HTTP + SSE、子进程入口、热键、OSC
 work-vrc-diyic-frontend/
-  web/            控制台（纯静态，无构建步骤）
+  shadcn-web/     控制台（`Next.js` + `React` + `shadcn/ui`，需构建）
   openapi/        接口文档与 api2doc 启动器
 scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
@@ -40,11 +40,11 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 1. **装 VB-CABLE**（虚拟声卡，一次性）：装完系统里会多出 `CABLE Input`（放声音进去）和 `CABLE Output`（取声音出来）。
 2. **VRChat 的声音设置**：麦克风 = `CABLE Output`；扬声器随便（耳机）。
 3. **Windows 声音设置**：默认播放设备保持耳机，默认录音设备保持你的真麦。
-4. 双击 `run.bat`。控制台里设备应显示：麦克风 `麦克风 (你的耳机)`、输出 `CABLE Input`、我的监听 `扬声器 (你的耳机)`；B 链的来源不是设备而是**进程**（日志：`B 链只听 VRChat 进程 pid=xxxx`）。
-5. 先在控制台点「试听」——耳机里听到日语 = TTS 通了；再点「回环自测」——表格里冒出 A 链中文→日语两行 = 整条链路通了。
+4. 双击 `run.bat`。它只启动后端 API，不打开浏览器；另开一个终端进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，再手动打开 `http://127.0.0.1:3399`。控制台里设备应显示：麦克风 `麦克风 (你的耳机)`、输出 `CABLE Input`、我的监听 `扬声器 (你的耳机)`；B 链的来源不是设备而是**进程**（日志：`B 链只听 VRChat 进程 pid=xxxx`）。
+5. 先在前端点「试听」——耳机里听到日语 = TTS 通了；再点「回环自测」——表格里冒出 A 链中文→日语两行 = 整条链路通了。
 6. 进 VRChat 说话。别人听到的是日语，你自己在浮窗里看到中文原文 + 日语译文。
 
-**启动就一个图标**：桌面上的「VRDub 无言势」= 后端在跑就直接开控制台页面，没跑就隐藏窗口起 `run.bat nobrowser`、等它就绪再开浏览器（不会闪黑框）。这个图标跑的是 `scripts\打开控制台.vbs`；丢了就双击 `scripts\建桌面快捷方式.ps1` 重新生成。安装包版则在开始菜单「VRDub」。
+**启动就一个图标**：桌面上的「VRDub 无言势」只负责打开已经运行的前端 `http://127.0.0.1:3399`，不会拉起后端、也不会打开旧页面。这个图标跑的是 `scripts\打开控制台.vbs`；前端需另外执行 `npm run dev`。丢了就双击 `scripts\建桌面快捷方式.ps1` 重新生成。
 
 **监听（自己听得见合成音）**：合成音默认同时放两路—— `CABLE Input`（给 VRChat 送出去）和你的耳机（`我的监听` 选的设备）。
 所以日语念出来的时候你自己也听得见，能当场判断音色/语速对不对。控制台「监听开关」关掉就只剩虚拟线（纯给别人听）。
@@ -52,11 +52,11 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 
 > 供电与网络：三件套（识别/翻译/合成）都是云 API，需要能连 `token-plan.cn-beijing.maas.aliyuncs.com`。断网时本地识别仍会出字，但不出声。
 
-**崩了会自己回来**：`run.bat` 现在是个守护循环——后端因为任何原因退出（包括内存不够 MemoryError），2 秒后自动重启，网页那边的 SSE 会自己重连，不用你重新点。连续崩 20 次才停手并打印提示。同时后端自带内存看门狗：占用过 900 MB 先把本地识别模型（228 MB）放掉，过 1500 MB 就主动重启自己（比被系统强杀干净）。想改阈值：控制台 `mem_soft_mb` / `mem_hard_mb`。
+**崩了会自己回来**：`run.bat` 现在是个守护循环——后端因为任何原因退出（包括内存不够 MemoryError），2 秒后自动重启，前端 SSE 会自己重连，不用刷新。连续崩 20 次才停手并打印提示。同时后端自带内存看门狗：占用过 900 MB 先把本地识别模型（228 MB）放掉，过 1500 MB 就主动重启自己（比被系统强杀干净）。想改阈值：前端配置中心 `mem_soft_mb` / `mem_hard_mb`。
 
-**只能起一个**：重复双击 `run.bat` 不会再起第二个后端（独占文件锁在用户目录 `out/vrdub.lock`），第二份会直接把浏览器指向已在跑的那个。
+**只能起一个**：重复双击 `run.bat` 不会再起第二个后端（独占文件锁在用户目录 `out/vrdub.lock`），第二份只打印已有 API 地址并退出，不会打开浏览器。
 
-**日志**：所有日志写进 `%LOCALAPPDATA%\VRDub\out\srv.log`（单文件超 8 MB 自动改名 `.1` 并保留一份），控制台窗口关了也能事后查。
+**日志**：所有日志写进 `%LOCALAPPDATA%\VRDub\out\srv.log`（单文件超 8 MB 自动改名 `.1` 并保留一份），后端窗口关了也能事后查。
 
 ---
 
@@ -445,9 +445,9 @@ python tools/asr_ab.py --list
 
 | 现象 | 看这里 | 处理 |
 |---|---|---|
-| 控制台右上角是「连不上后端 · 第 N 次重试」 | 后端没起或正在重启；双击桌面「VRDub 无言势」，它会拉起后端再开页面 | 页面**不会**拿假数据顶替：离线预览只在「本地 html 文件直开」时出现，那时角标会写「离线预览」且所有操作都不真的发出 |
-| 控制台打不开（浏览器「无法连接」） | `%LOCALAPPDATA%\VRDub\out\keepalive.log` 与 `srv.log` 尾部 | 先看后端还在不在：`Get-NetTCPConnection -LocalPort 8899`。**电脑睡过一觉 / 重启过，后端会跟着没**（2026-11-20 14:23 就是这样：事件 42 进入睡眠，run.bat 一起断了，睡了 13 小时）。现在有计划任务 `VRDUB-Sync`（登录时触发、之后每 5 分钟）跑 `scripts\keepalive.ps1`：端口没监听就自动把 `run.bat nobrowser` 拉起来。手动补一次：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\keepalive.ps1`；不想要自启就 `Unregister-ScheduledTask -TaskName VRDUB-Sync` |
-| 控制台打不开（页面能开但是白的） | 浏览器 F12 的 Network | 页面本身是静态壳子，样式和脚本走 `/static/style.css`、`/static/app.js`；这两个 200 才算正常（各约 31 KB / 68 KB）。根路径下的 `/app.js`、`/style.css` 本来就该 404，壳子会自己回退到相对路径 |
+| 前端右上角是「连不上后端 · 第 N 次重试」 | 后端没起或正在重启；先双击 `run.bat`，确认 `http://127.0.0.1:8899/api/health` 返回 `ok` | 前端不会拿假数据顶替：所有操作都要经后端 API，后端未启动时只显示错误 |
+| 前端打不开（浏览器「无法连接」） | 先看 `http://127.0.0.1:3399` 是否在监听，再看 `%LOCALAPPDATA%\VRDub\out\keepalive.log` 与 `srv.log` 尾部 | 先看后端：`Get-NetTCPConnection -LocalPort 8899`；计划任务 `VRDUB-Sync` 每 5 分钟跑 `scripts\keepalive.ps1`，端口没监听就自动把 `run.bat` 拉起来。手动补一次：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\keepalive.ps1` |
+| 前端打不开（页面能开但是白的） | 浏览器 F12 的 Console/Network | 前端由 `Next.js` 提供，检查 `work-vrc-diyic-frontend/shadcn-web` 的 `npm run dev` 终端是否报错；后端 `8899` 不再提供 `/` 或 `/static/*` |
 | 「麦克风打不开」 | 控制台红色徽章 + `out/err.log` | 设备被别的软件独占（VRChat / Discord / OBS）；关掉占用者，或在设备下拉里换一个 |
 | 对方听不到日语 | 「试听」有没有声 | 没声 = 输出设备不是 `CABLE Input`；有声 = VRChat 麦克风没选 `CABLE Output` |
 | 日语一直不说 | 表格里 A 链段停在 `mt`/`tts` | 网络或额度；看日志里的 `HTTP 4xx` |
@@ -467,7 +467,7 @@ python tools/asr_ab.py --list
 ## 6. 文件地图
 
 ```
-run.bat              启动（后端 + 浏览器控制台）
+run.bat              只启动后端 API（不打开浏览器）
 scripts\检查环境.bat   真调一次识别 / 翻译 / 合成，写 out/selftest.md
 scripts\评测.bat       设备闭环 + 延迟评测，写 out/bench.md
 scripts\延迟报表.bat   各阶段延迟均值/p50/p90（跑一段之后用它扒数据）
@@ -523,6 +523,9 @@ py -3.12 -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 python tools\fetch_models.py --check     :: 缺什么会列出来
 copy .env.example .env.local              :: 填自己的 DASHSCOPE_TOKENPLAN_KEY
 run.bat
+:: 另开一个终端，单独启动前端
+cd work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
+:: 浏览器手动打开 http://127.0.0.1:3399
 ```
 
 模型权重（228 MB + 9 MB）放 GitHub Release 附件或网盘，解压到 `models/` 即可；`tools/fetch_models.py` 能自动下 OCR 那两个。
@@ -565,10 +568,10 @@ run.bat
 | 装在哪 | `%LOCALAPPDATA%\Programs\VRDub`（默认，可选） |
 | 用户数据 | `%LOCALAPPDATA%\VRDub\`，卸载时问一句要不要一起删 |
 
-**安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 8 个依赖）、`models\` 里识别的 8 个权重、网页控制台、图标与版本资源。朋友不需要装 Python、不需要配 `PYTHONPATH`、不需要 `pip`。
+**安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 8 个依赖）、`models\` 里识别的 8 个权重、图标与版本资源。新版前端不随安装包分发，朋友需要另外拿到 `work-vrc-diyic-frontend/shadcn-web` 并执行 `npm install && npm run build`。
 
-**安装包里没有什么**：任何密钥。装完第一次开要填一次 key（网页控制台底部「密钥」卡，粘贴 + 保存 → 自动写进 `%LOCALAPPDATA%\VRDub\config\.env.local` 并当场自检 HTTP 200）。
+**安装包里没有什么**：任何密钥。装完第一次开要填一次 key（前端控制台底部「密钥」卡，粘贴 + 保存 → 自动写进 `%LOCALAPPDATA%\VRDub\config\.env.local` 并当场自检 HTTP 200）。
 
 **子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker` 都是同一个 `VRDub.exe --child <名字>` 再进来一次（`vrdub/runtime/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
 
-**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就 `run.bat` 跑源码，两条路共用同一套用户目录。
+**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就 `run.bat` 起后端，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套用户目录。

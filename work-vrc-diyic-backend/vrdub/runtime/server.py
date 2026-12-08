@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-"""HTTP + SSE 服务（标准库 http.server，只绑 127.0.0.1:8899）。
+"""纯 API + SSE 服务（标准库 http.server，只绑 127.0.0.1:8899）。
 
 每个连接一个线程；SSE 连接各自从 bus 取有界队列，慢连接丢旧帧不拖累别人。
-网页是纯静态文件，没有构建步骤 —— 现场改完刷新就能看。
+后端不再托管任何 HTML、CSS、JS；控制台由 `work-vrc-diyic-frontend/shadcn-web`
+单独启动，通过它自己的 `/api/backend/*` 同源代理访问这里。
 """
 from __future__ import annotations
 
 import json
-import mimetypes
 import os
 import queue
 import threading
@@ -22,9 +22,6 @@ PORT = int(os.environ.get("VRDUB_PORT") or 8899)
 from vrdub.core import paths as _paths
 
 OUT = _paths.OUT
-_CT = {"html": "text/html; charset=utf-8", "js": "application/javascript; charset=utf-8",
-       "css": "text/css; charset=utf-8", "svg": "image/svg+xml",
-       "png": "image/png", "json": "application/json; charset=utf-8"}
 
 
 class H(BaseHTTPRequestHandler):
@@ -110,10 +107,6 @@ class H(BaseHTTPRequestHandler):
                 if os.path.exists(fp):
                     with open(fp, "rb") as fh:
                         return self._raw(fh.read(), "image/png")
-            if path in ("/", "/index.html"):
-                return self._file("index.html")
-            if path.startswith("/static/"):
-                return self._file(path[len("/static/"):])
             if path.startswith("/shot/"):                 # 浮窗自截图
                 fp = os.path.join(OUT, path[len("/shot/"):])
                 if os.path.exists(fp):
@@ -126,16 +119,6 @@ class H(BaseHTTPRequestHandler):
                 return self._json({"ok": False, "err": repr(e)}, 500)
             except Exception:
                 pass
-
-    def _file(self, name):
-        name = os.path.normpath(name).replace("\\", "/").lstrip("/")
-        fp = os.path.join(WEB, name)
-        if not os.path.abspath(fp).startswith(os.path.abspath(WEB)) or not os.path.exists(fp):
-            return self._json({"ok": False, "err": "no file"}, 404)
-        ext = fp.rsplit(".", 1)[-1].lower()
-        with open(fp, "rb") as fh:
-            data = fh.read()
-        return self._raw(data, _CT.get(ext) or mimetypes.guess_type(fp)[0] or "text/plain")
 
     # ---------------------------------------------------------------- POST
     def do_POST(self):
@@ -303,7 +286,7 @@ class Server:
         self.thr = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.2},
                                     name="http", daemon=True)
         self.thr.start()
-        self.log(f"控制台 http://127.0.0.1:{self.port}/", "info", "srv")
+        self.log(f"API http://127.0.0.1:{self.port}/（前端请单独启动）", "info", "srv")
         return self.port
 
     def stop(self):
@@ -313,27 +296,3 @@ class Server:
                 self.httpd.server_close()
         except Exception:
             pass
-
-
-def _web_dir():
-    """按“环境变量、打包目录、源码同级前端目录”的顺序定位静态页面。"""
-    import sys
-
-    here = os.path.dirname(os.path.abspath(__file__))
-    candidates = []
-    env = os.environ.get("VRDUB_WEB_DIR")
-    if env:
-        candidates.append(env)
-    meipass = getattr(sys, "_MEIPASS", "")
-    if meipass:
-        candidates.append(os.path.join(meipass, "web"))
-    # 开发时后端与 work-vrc-diyic-frontend 是同级目录，页面不再放在 vrdub 包内。
-    repo_root = os.path.dirname(os.path.dirname(os.path.dirname(here)))
-    candidates.append(os.path.join(repo_root, "work-vrc-diyic-frontend", "web"))
-    for path in candidates:
-        if os.path.isdir(path):
-            return os.path.abspath(path)
-    return os.path.abspath(candidates[-1])
-
-
-WEB = _web_dir()

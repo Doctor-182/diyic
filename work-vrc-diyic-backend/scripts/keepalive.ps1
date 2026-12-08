@@ -1,4 +1,4 @@
-# VRDUB keepalive: make sure the console at 127.0.0.1:8899 is up.
+# VRDUB keepalive: make sure the backend API at 127.0.0.1:8899 is up.
 # ASCII only: Windows PowerShell 5.1 mis-decodes BOM-less UTF-8, and a CJK path
 # inside the script can swallow the closing quote. Root comes from the script path.
 $root = Split-Path -Parent (Split-Path -Parent $PSCommandPath)
@@ -32,7 +32,7 @@ if ($bat.Count -gt 0) { Say ("stale run.bat window(s) killed: " + $bat.Count) }
 
 $psi = New-Object System.Diagnostics.ProcessStartInfo
 $psi.FileName = $env:ComSpec
-$psi.Arguments = '/c run.bat nobrowser'
+$psi.Arguments = '/c run.bat'
 $psi.WorkingDirectory = $root
 $psi.UseShellExecute = $false
 $psi.CreateNoWindow = $true

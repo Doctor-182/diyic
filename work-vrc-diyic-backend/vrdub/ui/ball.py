@@ -324,7 +324,7 @@ class Panel(QWidget):
 
         foot = QHBoxLayout()
         foot.setSpacing(6)
-        for text, fn in (("说话人", self._open_spk), ("控制台", self._open_web),
+        for text, fn in (("说话人", self._open_spk), ("前端", self._open_web),
                          ("收起", self.hide)):
             b = QPushButton(text)
             b.setObjectName("mini")
@@ -512,7 +512,8 @@ class Panel(QWidget):
 
     def _open_web(self):
         try:
-            webbrowser.open("http://127.0.0.1:%d/" % uiapi.port())
+            url = os.environ.get("VRDUB_FRONTEND_URL") or "http://127.0.0.1:3399/"
+            webbrowser.open(url)
         except Exception:                                  # noqa: BLE001
             pass
 

@@ -1,4 +1,4 @@
-﻿# run.ps1 - VRChat 实时同传启动器：设置环境、记录启动日志、等待后端就绪后开浏览器、崩溃自动重启
+﻿# run.ps1 - VRChat 实时同传后端启动器：设置环境、记录启动日志、崩溃自动重启；不打开任何浏览器
 # 由 run.bat 以纯 ASCII 外壳调用；本文件保存为 UTF-8 with BOM，中文注释不会乱码
 
 $ErrorActionPreference = 'Continue'
@@ -90,66 +90,34 @@ $env:PYTHONUNBUFFERED = '1'
 $env:VRDUB_ROOT = $root
 $env:VRDUB_PARENT_WATCH = '1'
 
-# 已经在跑：只把浏览器指过去，不再启动第二份
+# 已经在跑：只提示 API 地址，不再启动第二份，也不打开浏览器
 $listening = Get-NetTCPConnection -LocalPort 8899 -State Listen -ErrorAction SilentlyContinue
 if ($listening) {
-    Write-Log "已经有一个 vrdub 在跑：http://127.0.0.1:8899/（日志 $logFile）"
-    if ($args -notcontains 'nobrowser') {
-        try {
-            Start-Process 'http://127.0.0.1:8899/'
-            Write-Log "已打开浏览器"
-        } catch {
-            Write-Log "打开浏览器失败：$($_.Exception.Message)"
-        }
-    }
+    Write-Log "已经有一个 vrdub API 在跑：http://127.0.0.1:8899/（日志 $logFile）"
+    Write-Log "前端请另行在 work-vrc-diyic-frontend/shadcn-web 执行 npm run dev。"
     exit 0
 }
 
 # 启动横幅：配置目录与日志目录都打印出来
 Write-Log "============================================"
-Write-Log "  VRChat 实时同传 · 控制台 http://127.0.0.1:8899/"
+Write-Log "  VRChat 实时同传 · 后端 API http://127.0.0.1:8899/"
 Write-Log "  启动时间：$($stamp.ToString('yyyy-MM-dd HH:mm:ss'))"
 Write-Log "  关掉这个窗口就会停止。Ctrl+C 也一样。"
-Write-Log "  后端崩了会自动重启（最多连续 20 次），控制台会自动重连。"
+Write-Log "  后端崩了会自动重启（最多连续 20 次）。"
+Write-Log "  浏览器不会自动打开；前端请单独启动。"
 Write-Log "  - 配置目录：$vrdubHome\config\"
 Write-Log "  - 日志目录：$vrdubHome\out\  （主日志 srv.log）"
 Write-Log "  本次日志文件：$logWhere"
 Write-Log "============================================"
 
-# 后端就绪后再开浏览器：后台轮询 /api/health，确认 200 再打开
-if ($args -notcontains 'nobrowser') {
-    try {
-        Start-Job -ScriptBlock {
-            $u = 'http://127.0.0.1:8899/api/health'
-            for ($i = 0; $i -lt 240; $i++) {
-                try {
-                    $r = Invoke-WebRequest -UseBasicParsing -Uri $u -TimeoutSec 1
-                    if ($r.StatusCode -eq 200) {
-                        Start-Process 'http://127.0.0.1:8899/'
-                        break
-                    }
-                } catch {
-                }
-                Start-Sleep -Milliseconds 500
-            }
-        } | Out-Null
-        Write-Log "浏览器等待已启动：/api/health 返回 200 后自动打开"
-    } catch {
-        Write-Log "浏览器等待启动失败：$($_.Exception.Message)"
-    }
-} else {
-    Write-Log "nobrowser：不自动打开浏览器"
-}
-
 # 看门狗循环：正常退出就结束，非 0 退出等 2 秒重启
-# 浏览器由启动器统一打开；--no-web 防止 vrdub.app 自己再开一次
 $try = 0
 while ($true) {
     $try++
     Write-Log ""
-    Write-Log "启动后端（第 $try 次）：$py -m vrdub.app --no-web"
+    Write-Log "启动后端（第 $try 次）：$py -m vrdub.app"
 
-    & $py -m vrdub.app --no-web 2>&1 | ForEach-Object {
+    & $py -m vrdub.app 2>&1 | ForEach-Object {
         $line = if ($_ -is [System.Management.Automation.ErrorRecord]) {
             $_.ToString()
         } else {

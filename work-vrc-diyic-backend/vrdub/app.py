@@ -20,10 +20,9 @@ $env:PYTHONUNBUFFERED = "1"
 
 其中 `vrdub.app` 支持以下参数：
 
-- `python -m vrdub.app`            正常启动，自动开浏览器
-- `python -m vrdub.app --no-hud`   不开浮窗、弹幕、原位浮现、悬浮球、说话人窗口
-- `python -m vrdub.app --no-web`   不自动打开浏览器，HTTP 服务仍然启动
-- `python -m vrdub.app --selftest` 只做本地自检（模型/设备/端点），不起链路
+  - `python -m vrdub.app`            正常启动，只监听 API，不打开浏览器
+  - `python -m vrdub.app --no-hud`   不开浮窗、弹幕、原位浮现、悬浮球、说话人窗口
+  - `python -m vrdub.app --selftest` 只做本地自检（模型/设备/端点），不起链路
 - `python -m vrdub.app --force`    跳过单实例锁，强制再起一个后端（排障用）
 
 `--selftest` 不是“把应用跑起来再检查”，而是完全不进入常驻循环：
@@ -47,7 +46,6 @@ import traceback
 import sys
 import threading
 import time
-import webbrowser
 
 from vrdub.audio import audio
 from vrdub.core import bus as busmod
@@ -100,13 +98,12 @@ class App:
     `ball`、`spkui` 不接管道，靠 HTTP 轮询后端。
     """
 
-    def __init__(self, use_hud=True, use_web=True):
+    def __init__(self, use_hud=True):
         # ---- 进程级状态 -------------------------------------------------
         self.t0 = time.time()
         self.cfg = cfgmod.Cfg()
         self.bus = busmod.Bus()
         self.use_hud = use_hud
-        self.use_web = use_web
         self.stopping = False
 
         # ---- 云端客户端 -------------------------------------------------
@@ -248,9 +245,6 @@ class App:
         self.bus.set_mic(on=bool(self.cfg.get("mic_on", True)))
         self.apply_ocr()
         self.hotkeys = self._hotkeys()
-        if self.use_web:
-            # 延迟 1.2 秒再开浏览器：给 HTTP 服务一点时间完成端口绑定。
-            threading.Timer(1.2, lambda: webbrowser.open(f"http://127.0.0.1:{port}/")).start()
         try:
             d = self.devices().get("out") or []
             nm = next((x.get("name", "") for x in d
@@ -260,7 +254,7 @@ class App:
                          "否则对方听不到日语合成音", "info", "boot")
         except Exception:
             pass
-        util.log(f"就绪 · http://127.0.0.1:{port}/ · A链→{self.cfg.get('dst_lang')} "
+        util.log(f"就绪 · API http://127.0.0.1:{port}/ · A链→{self.cfg.get('dst_lang')} "
                  f"· 音色 {str(self.cfg.get('voice'))[-8:]}", "info", "boot")
 
     def _check(self):
@@ -2580,17 +2574,12 @@ def main(argv):
     if os.environ.get("VRDUB_PARENT_WATCH") == "1":
         childmod.watch_parent()
     use_hud = "--no-hud" not in argv
-    use_web = "--no-web" not in argv
     if "--force" not in argv and not _single_instance():
-        # 已有实例时不再起第二个后端，只把已有控制台打开。
+        # 已有实例时不再起第二个后端；前端由开发者自己启动。
         url = "http://127.0.0.1:%d/" % srvmod.PORT
-        print("已经有一个 vrdub 在跑了：%s （日志 %s）" % (url, util.OUT))
-        try:
-            webbrowser.open(url)
-        except Exception:                   # noqa: BLE001
-            pass
+        print("已经有一个 vrdub API 在跑了：%s （日志 %s）" % (url, util.OUT))
         return 0
-    app = App(use_hud=use_hud, use_web=use_web)
+    app = App(use_hud=use_hud)
     if "--selftest" in argv:
         app.run_selftest()
         return 0
