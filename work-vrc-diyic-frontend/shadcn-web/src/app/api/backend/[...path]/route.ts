@@ -15,24 +15,28 @@ async function proxy(request: NextRequest, context: RouteContext) {
   headers.delete("content-length");
   headers.delete("accept-encoding");
 
-  const init: RequestInit & { duplex?: "half" } = {
+  // 先把请求体读成 BufferSource 再转发：Next.js 的 route handler 里把
+  // request.body 这个 ReadableStream 直接交给 fetch 时，带 body 的 POST
+  // 会稳定走到下面的 catch，前端只会收到 502，开关看起来点了却没反应。
+  // 先缓冲成 ArrayBuffer 可以绕开流式转发在 Node 运行时里的这个兼容问题。
+  const rawBody =
+    request.method === "GET" || request.method === "HEAD"
+      ? undefined
+      : await request.arrayBuffer();
+  const body = rawBody?.byteLength ? rawBody : undefined;
+  const init: RequestInit = {
     method: request.method,
     headers,
-    body:
-      request.method === "GET" || request.method === "HEAD"
-        ? undefined
-        : request.body,
+    body,
     cache: "no-store",
     redirect: "manual",
   };
-  if (init.body) {
-    init.duplex = "half";
-  }
 
   let response: Response;
   try {
     response = await fetch(target, init);
-  } catch {
+  } catch (error) {
+    console.error("[api/backend] proxy failed", target, error);
     return Response.json(
       {
         err: "连不上同传后端",
