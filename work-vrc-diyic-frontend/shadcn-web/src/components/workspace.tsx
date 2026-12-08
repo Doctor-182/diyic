@@ -141,7 +141,7 @@ function ConnectionBanner() {
       <div className="flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
         <span>
-          连不上同传后端{error ? `：${error}` : ""}。请先在后台启动 run.bat，再刷新本页。
+          连不上同传后端{error ? `：${error}` : ""}。请先在后台执行 python -m vrdub.app，再刷新本页。
         </span>
       </div>
       <Button variant="outline" size="xs" onClick={() => void refresh()}>

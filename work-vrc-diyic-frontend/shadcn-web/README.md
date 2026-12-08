@@ -17,14 +17,19 @@
 
 ## 2. 先启动后端
 
-新前端只是界面，真正的语音处理仍在 Python 后端。先在仓库根目录启动后端：
+新前端只是界面，真正的语音处理仍在 Python 后端。先在 `work-vrc-diyic-backend` 目录设置环境变量并启动后端：
 
 ```powershell
-# Windows PowerShell：在仓库根目录执行
-.\run.bat
+# Windows PowerShell：进入后端目录后执行
+cd .\work-vrc-diyic-backend
+$env:PYTHONPATH = (Get-Location).Path
+$env:VRDUB_ROOT = (Get-Location).Path
+$env:PYTHONIOENCODING = 'utf-8'
+$env:PYTHONUNBUFFERED = '1'
+python -m vrdub.app
 ```
 
-后端默认监听 `http://127.0.0.1:8899`。等浏览器自动打开旧控制台，或访问 `/api/health` 能看到 JSON，再启动新前端。
+后端只监听本机 `http://127.0.0.1:8899/`，不会自动打开浏览器。等 `/api/health` 能看到 JSON，再启动新前端。
 
 ## 3. 启动新前端
 
@@ -125,4 +130,4 @@ src/
 
 - 这个前端不会自己拉起 Python 后端，也不会修改后端配置；它只通过 HTTP 调接口。
 - 所有密钥都留在 Python 后端的 `.env.local` 中，浏览器只拿到“是否已配置”和尾号。
-- 旧版 `web/` 仍保留，两个前端可以同时访问同一个后端；不要同时用它们改同一条链路，避免状态互相覆盖。
+- 旧版 `web/` 已删除，后端只提供 API；新版控制台是唯一前端，不要同时启动多个前端进程修改同一条链路。

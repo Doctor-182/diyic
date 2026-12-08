@@ -3,7 +3,7 @@
 把我说的中文**边说我边用日语说出来**（我的克隆音色），把对方说的日语**实时变中文字幕**，对方打的字**识别成中文浮在原文位置**。
 延迟：**我说完最后一句 → 对方听到日语，中位 0.46–0.85 s，长句最差 p90 1.1–2.7 s（最好的一句 0.17 s，部分句子我还没说完就开口了）**；对方说完 → 中文字幕 **0.30 s**。这是本机 8 次评测的分布（p50 0.46 / 0.48 / 0.55 / 0.63 / 0.84 / 0.85 / 1.38 s；p90 1.11–2.73 s），抖动几乎全来自云端 ASR 与 TTS 首包（ASR 0.4–3.2 s、TTS 0.74–1.20 s），逐句数据在 `out/bench.md`。
 
-前后端分开启动：双击 `run.bat` 只起后端 API；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
+前后端分开启动：在 `work-vrc-diyic-backend` 目录设置 `PYTHONPATH`、`VRDUB_ROOT`、`PYTHONIOENCODING`、`PYTHONUNBUFFERED` 后执行 `python -m vrdub.app`，后端监听 `http://127.0.0.1:8899/`（具体命令见 `docs/004_快速使用.md`）；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
 
 > **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PySide6`（锁版本见 `requirements.txt`；也可以把依赖装进项目下的 `.pylibs\`，脚本会自动优先用它）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
@@ -25,7 +25,7 @@ vrdub/            程序本体（一个包，一条进程起全部）
   runtime/        标准库 HTTP + SSE、子进程入口、热键、OSC
 work-vrc-diyic-frontend/
   shadcn-web/     控制台（`Next.js` + `React` + `shadcn/ui`，需构建）
-scripts/          启动/评测/守护脚本（_env.bat 统一探测解释器）
+scripts/          评测/打包脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
 tests/            真值表：回声判定、云端优先、语言闸、翻译质量
 models/           本地模型（权重不入库，见 tools/fetch_models.py）
@@ -39,7 +39,7 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 1. **装 VB-CABLE**（虚拟声卡，一次性）：装完系统里会多出 `CABLE Input`（放声音进去）和 `CABLE Output`（取声音出来）。
 2. **VRChat 的声音设置**：麦克风 = `CABLE Output`；扬声器随便（耳机）。
 3. **Windows 声音设置**：默认播放设备保持耳机，默认录音设备保持你的真麦。
-4. 双击 `run.bat`。它只启动后端 API，不打开浏览器；另开一个终端进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，再手动打开 `http://127.0.0.1:3399`。控制台里设备应显示：麦克风 `麦克风 (你的耳机)`、输出 `CABLE Input`、我的监听 `扬声器 (你的耳机)`；B 链的来源不是设备而是**进程**（日志：`B 链只听 VRChat 进程 pid=xxxx`）。
+4. 在 `work-vrc-diyic-backend` 目录设置环境变量后执行 `python -m vrdub.app`。它只启动后端 API，不打开浏览器，地址是 `http://127.0.0.1:8899/`；另开一个终端进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，再手动打开 `http://127.0.0.1:3399`。控制台里设备应显示：麦克风 `麦克风 (你的耳机)`、输出 `CABLE Input`、我的监听 `扬声器 (你的耳机)`；B 链的来源不是设备而是**进程**（日志：`B 链只听 VRChat 进程 pid=xxxx`）。
 5. 先在前端点「试听」——耳机里听到日语 = TTS 通了；再点「回环自测」——表格里冒出 A 链中文→日语两行 = 整条链路通了。
 6. 进 VRChat 说话。别人听到的是日语，你自己在浮窗里看到中文原文 + 日语译文。
 
@@ -51,9 +51,9 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 
 > 供电与网络：三件套（识别/翻译/合成）都是云 API，需要能连 `token-plan.cn-beijing.maas.aliyuncs.com`。断网时本地识别仍会出字，但不出声。
 
-**崩了会自己回来**：`run.bat` 现在是个守护循环——后端因为任何原因退出（包括内存不够 MemoryError），2 秒后自动重启，前端 SSE 会自己重连，不用刷新。连续崩 20 次才停手并打印提示。同时后端自带内存看门狗：占用过 900 MB 先把本地识别模型（228 MB）放掉，过 1500 MB 就主动重启自己（比被系统强杀干净）。想改阈值：前端配置中心 `mem_soft_mb` / `mem_hard_mb`。
+**退出与重启**：直接运行时按 `Ctrl`+`C` 停止；进程异常退出后重新执行 `python -m vrdub.app`。项目不提供启动器脚本，也不再有自动重启包装器。后端自带内存看门狗：占用过 2200 MB 先把本地识别模型（228 MB）放掉，过 3600 MB 就主动退出（比被系统强杀干净）。想改阈值：前端配置中心 `mem_soft_mb` / `mem_hard_mb`。
 
-**只能起一个**：重复双击 `run.bat` 不会再起第二个后端（独占文件锁在用户目录 `out/vrdub.lock`），第二份只打印已有 API 地址并退出，不会打开浏览器。
+**只能起一个**：重复执行 `python -m vrdub.app` 不会再起第二个后端（独占文件锁在用户目录 `out/vrdub.lock`），第二份只打印已有 API 地址并退出，不会打开浏览器。
 
 **日志**：所有日志写进 `%LOCALAPPDATA%\VRDub\out\srv.log`（单文件超 8 MB 自动改名 `.1` 并保留一份），后端窗口关了也能事后查。
 
@@ -444,8 +444,8 @@ python tools/asr_ab.py --list
 
 | 现象 | 看这里 | 处理 |
 |---|---|---|
-| 前端右上角是「连不上后端 · 第 N 次重试」 | 后端没起或正在重启；先双击 `run.bat`，确认 `http://127.0.0.1:8899/api/health` 返回 `ok` | 前端不会拿假数据顶替：所有操作都要经后端 API，后端未启动时只显示错误 |
-| 前端打不开（浏览器「无法连接」） | 先看 `http://127.0.0.1:3399` 是否在监听，再看 `%LOCALAPPDATA%\VRDub\out\keepalive.log` 与 `srv.log` 尾部 | 先看后端：`Get-NetTCPConnection -LocalPort 8899`；计划任务 `VRDUB-Sync` 每 5 分钟跑 `scripts\keepalive.ps1`，端口没监听就自动把 `run.bat` 拉起来。手动补一次：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts\keepalive.ps1` |
+| 前端右上角是「连不上后端 · 第 N 次重试」 | 后端没起或正在重启；先在 `work-vrc-diyic-backend` 执行 `python -m vrdub.app`，确认 `http://127.0.0.1:8899/api/health` 返回 `ok` | 前端不会拿假数据顶替：所有操作都要经后端 API，后端未启动时只显示错误 |
+| 前端打不开（浏览器「无法连接」） | 先看 `http://127.0.0.1:3399` 是否在监听，再看 `%LOCALAPPDATA%\VRDub\out\srv.log` 尾部 | 先看后端：`Get-NetTCPConnection -LocalPort 8899`；后端没起就在 `work-vrc-diyic-backend` 里执行 `python -m vrdub.app` |
 | 前端打不开（页面能开但是白的） | 浏览器 F12 的 Console/Network | 前端由 `Next.js` 提供，检查 `work-vrc-diyic-frontend/shadcn-web` 的 `npm run dev` 终端是否报错；后端 `8899` 不再提供 `/` 或 `/static/*` |
 | 「麦克风打不开」 | 控制台红色徽章 + `out/err.log` | 设备被别的软件独占（VRChat / Discord / OBS）；关掉占用者，或在设备下拉里换一个 |
 | 对方听不到日语 | 「试听」有没有声 | 没声 = 输出设备不是 `CABLE Input`；有声 = VRChat 麦克风没选 `CABLE Output` |
@@ -466,7 +466,6 @@ python tools/asr_ab.py --list
 ## 6. 文件地图
 
 ```
-run.bat              只启动后端 API（不打开浏览器）
 scripts\评测.bat       设备闭环 + 延迟评测，写 out/bench.md
 scripts\延迟报表.bat   各阶段延迟均值/p50/p90（跑一段之后用它扒数据）
 vrdub/
@@ -516,13 +515,19 @@ out/                 评测报告、截图、录音、日志
 **别人拿到手怎么跑**：
 
 ```bat
-git clone <仓库地址> vrdub && cd vrdub
+git clone <仓库地址> vrdub
+cd vrdub\work-vrc-diyic-backend
 py -3.12 -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 python tools\fetch_models.py --check     :: 缺什么会列出来
-copy .env.example .env.local              :: 填自己的 DASHSCOPE_TOKENPLAN_KEY
-run.bat
+mkdir "%LOCALAPPDATA%\VRDub\config" 2>nul
+copy .env.example "%LOCALAPPDATA%\VRDub\config\.env.local"  :: 填自己的 DASHSCOPE_TOKENPLAN_KEY
+set "PYTHONPATH=%CD%"
+set "VRDUB_ROOT=%CD%"
+set "PYTHONIOENCODING=utf-8"
+set "PYTHONUNBUFFERED=1"
+python -m vrdub.app
 :: 另开一个终端，单独启动前端
-cd work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
+cd ..\work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 :: 浏览器手动打开 http://127.0.0.1:3399
 ```
 
@@ -572,4 +577,4 @@ cd work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 
 **子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker / ball / spkui` 都是同一个 `VRDub.exe` 再进来一次，父进程用 `VRDUB_CHILD` 环境变量告诉它「这次扮哪个窗口」（`vrdub/runtime/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
 
-**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就 `run.bat` 起后端，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套用户目录。
+**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就按 `docs/004_快速使用.md` 设置环境变量后执行 `python -m vrdub.app`，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套用户目录。

@@ -38,7 +38,7 @@ Python 语法提示（给不熟悉 Python 的读者）：
 - 可选/懒加载：`numpy`、`ctypes`、`mss`、`PySide6` 等只在具体功能里导入，
   这样缺一个可选依赖不会导致整个程序起不来。
 
-下面指令在配置好模型后等价于使用 `run.bat` 启动：
+下面是在 PowerShell 中直接启动的完整环境变量设置：
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
@@ -770,7 +770,7 @@ class App:
     # ---------------------------------------------------------------- 内存看门狗
     # 这台机器只有 16 GB，VRChat + 本地 ASR + OCR + 两个 Qt 子进程一起跑很容易撞顶，
     # 一旦真的分配不出来就是 MemoryError 整个进程消失（网页直接打不开）。
-    # 所以主动盯着自己：软线先释放能释放的，硬线自己退出让 run.bat 的循环把它拉起来。
+    # 所以主动盯着自己：软线先释放能释放的，硬线自己退出，由用户或外部保活任务重新拉起。
     def _rss_mb(self):
         """返回当前进程的常驻内存（RSS，单位 MB）；拿不到时返回 `0.0`。
 
@@ -803,11 +803,11 @@ class App:
         return 0.0
 
     def _mem_watch(self):
-        """内存看门狗：软线先卸模型，硬线主动退出交给启动器重启。
+        """内存看门狗：软线先卸模型，硬线主动退出交给用户或外部保活任务重启。
 
         之所以要自己退出，是因为 `MemoryError` 发生时 Python 往往已经无法再分配
-        对象，连写日志都可能失败；提前在硬线处退出，至少还能留下日志并让
-        `run.ps1`/`run.bat` 的循环把进程拉起来。
+        对象，连写日志都可能失败；提前在硬线处退出，至少还能留下日志，之后由
+        用户重新执行 `python -m vrdub.app`，或由 `scripts/run.ps1` 的保活循环拉起。
         """
         soft = float(self.cfg.get("mem_soft_mb", 900.0))
         hard = float(self.cfg.get("mem_hard_mb", 1500.0))
@@ -840,8 +840,8 @@ class App:
                 util.log(f"内存 {mb:.0f}MB 偏高（峰值 {peak:.0f}MB）→ 已释放{'/'.join(freed) or '缓存'}",
                          "warn", "mem")
             if mb >= hard:
-                util.log(f"内存 {mb:.0f}MB 超过硬线 {hard:.0f}MB → 主动重启后端（日志不会被清，"
-                         f"run.bat 会在 2 秒内拉起）", "err", "mem")
+                util.log(f"内存 {mb:.0f}MB 超过硬线 {hard:.0f}MB → 主动退出后端（日志不会被清，"
+                         f"请重新执行 python -m vrdub.app，或等待保活任务拉起）", "err", "mem")
                 try:
                     self.quit()
                 except Exception:                   # noqa: BLE001
@@ -2597,7 +2597,7 @@ def main():
     try:
         app.run_forever()
     except MemoryError:
-        util.log("内存不够（MemoryError）→ 退出，交给 run.bat 的循环重启", "err", "mem")
+        util.log("内存不够（MemoryError）→ 退出，请重新执行 python -m vrdub.app，或等待保活任务拉起", "err", "mem")
         return 9
     return 0
 

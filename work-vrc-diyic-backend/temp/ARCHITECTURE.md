@@ -55,7 +55,7 @@ mic/loop      PortAudio 回调 → VAD（每 10 ms 一块）→ chains
 proc-loop     进程回环事件线程 → queue → _proc_writer → VAD
 链线程        A/B 各一条；翻译与 TTS 各自在队列里串行
 refine        Semaphore(2) 限流的云端校正
-mem-watch     2 s 一次 RSS，超软线卸本地模型，超硬线自杀交给 run.bat
+mem-watch     2 s 一次 RSS，超软线卸本地模型，超硬线自杀后由用户重新执行 python -m vrdub.app
 hotkey        消息循环 + 20 ms 轮询
 ```
 

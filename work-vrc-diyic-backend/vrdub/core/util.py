@@ -108,7 +108,7 @@ def log(msg, lv: str = "info", tag: str = ""):
         print(line, flush=True)
     except Exception:
         pass
-    # 同时落盘：run.bat 起的进程控制台是隐藏/最小化的，只看 stdout 等于没有日志。
+    # 同时落盘：从终端直接启动时也保留文件日志，窗口关掉后仍能事后排查。
     # 单文件 + 超过 5MB 换名，避免长跑把盘写满。
     try:
         global _LOG_FH, _LOG_PATH
