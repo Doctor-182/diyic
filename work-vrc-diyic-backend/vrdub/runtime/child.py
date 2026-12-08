@@ -1,22 +1,24 @@
 # -*- coding: utf-8 -*-
-"""子进程调度：源码运行时是「python + 脚本」，冻结成 exe 之后是「VRDub.exe --child NAME」。
+"""子进程调度：源码运行时是「python + 脚本」，冻结成 exe 之后用环境变量标记子程序名。
 
 为什么要有这一层：
 - hud / danmaku / ocr_overlay / region_picker / ball / spkui 原先都是 `python.exe vrdub/xxx.py` 起的；
 - 现在分别落在 `vrdub/ui/`、`vrdub/vision/` 下，由下面的 `_SCRIPTS` 映射到真实文件；
 - PyInstaller 打包后 sys.executable 变成 VRDub.exe，再拿脚本路径去启动，等于让 exe 去
   "执行某个 .py"，必然起不来（不报错、不闪窗，静默失败）；
-- 所以统一走一个入口：入口里先看 --child NAME，命中就直接跑那个子程序，否则才走主程序。
-  这样源码一套、安装版一套，行为一致。
+- 所以统一走一个入口：入口里先看 `VRDUB_CHILD` 环境变量，命中就直接跑那个子程序，
+  否则才走主程序；这样父进程和子进程都不需要解析命令行参数，源码一套、安装版一套，行为一致。
 
 对外：
     exists(name) -> bool         子程序在不在（源码看文件，冻结看白名单）
     argv(name, extra) -> list    启动参数，可直接丢给 subprocess.Popen
-    run_if_child(argv) -> int|None   非 None 表示本进程被子程序接管，调用方立刻返回该退出码
+    env(name, extra) -> dict     子进程环境变量（冻结态写角色，源码态清理）
+    run_if_child() -> int|None      非 None 表示本进程被子程序接管，调用方立刻返回该退出码
 """
 from __future__ import annotations
 
 import importlib
+import json
 import os
 import sys
 import threading
@@ -29,6 +31,8 @@ CREATE_NO_WINDOW = 0x08000000
 _JOB = None
 _JOB_TRIED = False
 _K32 = None
+_CHILD_ENV = "VRDUB_CHILD"
+_ARGS_ENV = "VRDUB_CHILD_ARGS"
 
 
 def _kernel32():
@@ -179,8 +183,8 @@ _RUNNERS = {
     "danmaku": lambda mod, rest: mod.main(),
     "ocr_overlay": lambda mod, rest: mod.Overlay({}).run(),
     "region_picker": lambda mod, rest: mod.main(rest),
-    "ball": lambda mod, rest: mod.main(rest),
-    "spkui": lambda mod, rest: mod.main(rest),
+    "ball": lambda mod, rest: mod.main(),
+    "spkui": lambda mod, rest: mod.main(),
 }
 
 
@@ -214,8 +218,26 @@ def argv(name: str, extra=None) -> list:
         raise KeyError(name)
     extra = [str(x) for x in (extra or [])]
     if version.frozen():
-        return [sys.executable, "--child", name] + extra
+        # 冻结态不再把子程序名放在命令行里：只启动同一个 exe，
+        # 由下面的 env() 把角色和额外参数塞进环境变量。
+        return [sys.executable]
     return [python(), script_path(name)] + extra
+
+
+def env(name: str, extra=None, base=None) -> dict:
+    """给子进程准备环境变量：冻结态写角色/参数，源码态清理掉旧的同名字段。"""
+    out = dict(os.environ if base is None else base)
+    if version.frozen():
+        out[_CHILD_ENV] = str(name)
+        vals = [str(x) for x in (extra or [])]
+        if vals:
+            out[_ARGS_ENV] = json.dumps(vals, ensure_ascii=False)
+        else:
+            out.pop(_ARGS_ENV, None)
+    else:
+        out.pop(_CHILD_ENV, None)
+        out.pop(_ARGS_ENV, None)
+    return out
 
 
 def _ensure_streams():
@@ -232,17 +254,21 @@ def _ensure_streams():
         setattr(sys, name, fh)
 
 
-def run_if_child(argv) -> "int | None":
-    if "--child" not in list(argv):
+def run_if_child() -> "int | None":
+    """如果当前进程是父进程启动的 Qt 子进程，就接管它；否则返回 `None`。"""
+    name = os.environ.get(_CHILD_ENV, "")
+    if not name:
         return None
-    argv = list(argv)
-    i = argv.index("--child")
-    name = argv[i + 1] if len(argv) > i + 1 else ""
-    rest = argv[i + 2:]
+    try:
+        rest = json.loads(os.environ.get(_ARGS_ENV) or "[]")
+        if not isinstance(rest, list):
+            rest = []
+    except Exception:
+        rest = []
     _ensure_streams()
     watch_parent()
-    # 子程序自己的 argparse 会去读 sys.argv（比如 danmaku 的 --style/--scale），
-    # 不把 --child NAME 摘掉就会报 "unrecognized arguments: --child danmaku"。
+    # 子程序自己的 argparse 仍从 sys.argv 读参数（如 region_picker 的 --out）；
+    # 环境变量只负责“我是谁”，业务参数还原成 argv 形态，子程序无需改动。
     sys.argv = [sys.argv[0]] + rest
     if name not in CHILDREN:
         print("未知子程序：%r，可选 %s" % (name, sorted(CHILDREN)))

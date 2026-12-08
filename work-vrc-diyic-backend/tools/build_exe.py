@@ -59,7 +59,7 @@ GGUF_FILES = [
 ]
 
 HIDDEN = [
-    # 四个 Qt 子程序是按名字（--child NAME）动态导入的，静态分析看不到，必须显式点名，
+    # Qt 子程序是按 `VRDUB_CHILD` 名字动态导入的，静态分析看不到，必须显式点名，
     # 否则装完之后 hud/danmaku/overlay 会 ModuleNotFoundError，界面上只看到"浮窗起不来"。
     "vrdub.ui.hud", "vrdub.ui.danmaku", "vrdub.vision.ocr_overlay", "vrdub.vision.region_picker",
     "vrdub.ui.ball", "vrdub.ui.spkui",

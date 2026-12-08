@@ -570,6 +570,6 @@ cd work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 
 **安装包里没有什么**：任何密钥。装完第一次开要填一次 key（前端控制台底部「密钥」卡，粘贴 + 保存 → 自动写进 `%LOCALAPPDATA%\VRDub\config\.env.local` 并当场自检 HTTP 200）。
 
-**子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker` 都是同一个 `VRDub.exe --child <名字>` 再进来一次（`vrdub/runtime/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
+**子进程怎么起**：`hud / danmaku / ocr_overlay / region_picker / ball / spkui` 都是同一个 `VRDub.exe` 再进来一次，父进程用 `VRDUB_CHILD` 环境变量告诉它「这次扮哪个窗口」（`vrdub/runtime/child.py`），所以打包后不会有「找不到 python.exe」也不会闪黑框。
 
 **改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就 `run.bat` 起后端，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套用户目录。

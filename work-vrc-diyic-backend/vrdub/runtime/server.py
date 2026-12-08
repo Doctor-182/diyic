@@ -1,9 +1,24 @@
 # -*- coding: utf-8 -*-
-"""纯 API + SSE 服务（标准库 http.server，只绑 127.0.0.1:8899）。
+"""后端 HTTP 服务：只提供 JSON API 和 SSE 实时事件，不托管网页。
 
-每个连接一个线程；SSE 连接各自从 bus 取有界队列，慢连接丢旧帧不拖累别人。
-后端不再托管任何 HTML、CSS、JS；控制台由 `work-vrc-diyic-frontend/shadcn-web`
-单独启动，通过它自己的 `/api/backend/*` 同源代理访问这里。
+这个文件相当于“后端对外的服务窗口”。它不处理语音、翻译、界面，只负责：
+
+1. 接收前端发来的 HTTP 请求，按路径转给 `App` 对象里的 `api_*` 方法；
+2. 用 Server-Sent Events（SSE）把后端事件持续推给浏览器；
+3. 给浮窗截图、OCR 裁剪图提供只读文件下载；
+4. 管理端口、线程、断连和退出。
+
+为什么使用 Python 标准库的 `http.server`：
+- 项目不想为了一个本机 API 再引入 `Flask`、`FastAPI` 这类框架；
+- 所有访问都来自 `127.0.0.1`，没有公网、复杂鉴权、静态文件托管需求；
+- `ThreadingHTTPServer` 每个请求开一个线程，足够支撑本机控制台和几条 SSE。
+
+重要概念：
+- `self.path` 是浏览器请求的原始路径，可能带 `?query`，所以先 `split("?")[0]`；
+- `Content-Length` 是请求体字节数，`_body()` 只读这么多，避免粘包/阻塞；
+- SSE 不是一次性响应，而是保持连接不断写 `data: ...\\n\\n`；
+- HTTP/1.1 下若响应没有 `Content-Length`，就必须用 `Transfer-Encoding: chunked`
+  明确分块，否则浏览器会认为响应非法并不断重连。
 """
 from __future__ import annotations
 
@@ -25,22 +40,41 @@ OUT = _paths.OUT
 
 
 class H(BaseHTTPRequestHandler):
+    """单个 HTTP 请求的处理类；每个请求由 `ThreadingHTTPServer` 新建/复用一个实例。
+
+    `app` 是类属性，由 `Server.start()` 统一注入，指向唯一的 `App` 实例。
+    这样 handler 不需要自己创建业务对象，也不会在每次请求时重复初始化。
+    """
+
+    # `App` 实例由 Server.start() 在启动 HTTP 服务前赋值；所有请求共享同一个后端。
     app = None
+    # 使用 HTTP/1.1 才能支持 Keep-Alive 和 SSE 长连接；HTTP/1.0 会频繁断开。
     protocol_version = "HTTP/1.1"
     server_version = "vrdub/1.0"
 
     # ---------------------------------------------------------------- 基础
     def log_message(self, fmt, *a):          # 静音：访问日志进控制台没意义
+        """覆盖父类默认访问日志，避免每个请求都往 stderr 打一行。"""
         pass
 
     def handle_one_request(self):
-        """客户端断连（刷新网页、SSE 重连、pwsh 超时）不是错误，别往控制台喷 traceback。"""
+        """执行一次请求；把“客户端主动断开”从异常降级为正常关闭。
+
+        浏览器刷新、关闭标签、SSE 重连、命令行超时都会让 socket 报
+        `ConnectionResetError`、`BrokenPipeError` 等。这些不是后端故障，
+        不应打印 traceback 吓到使用者，只需要标记连接关闭。
+        """
         try:
             super().handle_one_request()
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError, OSError):
             self.close_connection = True
 
     def _json(self, obj, code=200):
+        """把 Python 对象序列化成 UTF-8 JSON，并写入完整 HTTP 响应。
+
+        这里显式设置 `Content-Length`，因为 JSON 是一次性响应；
+        设置 `Cache-Control: no-store`，避免浏览器缓存实时状态。
+        """
         body = json.dumps(obj, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
@@ -50,6 +84,7 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _raw(self, body: bytes, ctype="text/plain; charset=utf-8", code=200, cache=False):
+        """发送原始字节（截图、OCR 裁剪图、纯文本等），不经过 JSON 编码。"""
         self.send_response(code)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
@@ -59,6 +94,11 @@ class H(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def _body(self):
+        """读取并解析请求体 JSON；没有请求体或 JSON 非法时返回空字典。
+
+        返回 `{}` 而不是抛异常，是为了让所有 `api_*` 方法都能用统一方式
+        处理“可选参数”，坏请求也不会把整个连接线程打挂。
+        """
         n = int(self.headers.get("Content-Length") or 0)
         if n <= 0:
             return {}
@@ -70,8 +110,14 @@ class H(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------------- GET
     def do_GET(self):
+        """处理所有只读请求：状态查询、设备列表、健康检查、SSE、截图。
+
+        GET 的约定是“不改变后端状态”（健康检查、事件流除外），
+        真正的配置修改、按钮操作都走 `do_POST()`。
+        """
         path = self.path.split("?")[0]
         try:
+            # ---- 状态/设备/指标/健康检查 ----
             if path == "/api/state":
                 return self._json(self.app.state())
             if path == "/api/devices":
@@ -100,8 +146,10 @@ class H(BaseHTTPRequestHandler):
                 return self._json(self.app.api_win({}))
             if path == "/api/stacks":
                 return self._json(self.app.api_stacks({}))
+            # ---- SSE：浏览器 EventSource 长连接，不能按普通 JSON 返回 ----
             if path == "/api/events":
                 return self._sse()
+            # ---- 只读图片：最近一次 OCR 裁剪图、浮窗自截图 ----
             if path.startswith("/api/ocr/crop") and self.app.last_crop:
                 fp = self.app.last_crop
                 if os.path.exists(fp):
@@ -122,6 +170,11 @@ class H(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------------- POST
     def do_POST(self):
+        """处理所有写操作：改配置、开关链路、测试 TTS、注入文本、退出等。
+
+        每个分支只做“解析参数 + 调 App 方法 + 返回 JSON”，
+        业务细节放在 `App` 里，server 层保持薄。
+        """
         path = self.path.split("?")[0]
         body = self._body()
         try:
@@ -176,6 +229,8 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/hud":
                 return self._json(self.app.api_hud(body))
             if path == "/api/quit":
+                # 退出不能在请求线程里同步做：先返回响应，再让后台线程收尾，
+                # 否则浏览器可能看到连接被提前掐断而不是 {"ok": true}。
                 threading.Thread(target=self.app.quit, daemon=True).start()
                 return self._json({"ok": True})
             return self._json({"ok": False, "err": "not found"}, 404)
@@ -185,14 +240,25 @@ class H(BaseHTTPRequestHandler):
 
     # ---------------------------------------------------------------- SSE
     def _chunk(self, data: bytes):
-        """HTTP/1.1 分块编码。**必须**这么发：只写裸 body 又不给 Content-Length，
+        """发送一个 HTTP/1.1 chunk（分块）。
+
+        **必须**这么发：只写裸 body 又不给 Content-Length，
         浏览器认为 1.1 响应缺少定界（Keep-Alive 又不是 close），直接判非法 →
         EventSource 报错 → 每 2 s 重连一次，页面就永远停在「重连中…」。
-        实测：python 客户端照样能读（它读到关闭为止），所以这个问题只在浏览器里现形。"""
+        实测：python 客户端照样能读（它读到关闭为止），所以这个问题只在浏览器里现形。
+        """
         self.wfile.write(b"%x\r\n" % len(data) + data + b"\r\n")
         self.wfile.flush()
 
     def _sse(self):
+        """建立一条 SSE 长连接，持续推送事件直到客户端断开或后端停止。
+
+        SSE 线程模型：
+        - `bus.sub()` 为当前连接注册一个有界队列，返回订阅号 `sid`；
+        - 循环从队列取事件；取不到就等 0.1 秒，顺便发音量电平和心跳；
+        - 客户端断开时 `wfile.write` 抛异常，进入 `finally` 注销订阅；
+        - 每条连接独立线程、独立队列，慢客户端不会堵住其他连接。
+        """
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-cache")
@@ -200,6 +266,7 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Transfer-Encoding", "chunked")
         self.send_header("X-Accel-Buffering", "no")
         self.end_headers()
+        # 订阅事件总线；q 是只属于当前连接的队列，容量由 bus 控制。
         sid, q = self.app.bus.sub()
         # 事件通道开合都记一笔：网页「一直重连」时，看日志就知道是客户端在抽风
         # 还是服务端在关连接（一次打开一条，正常应该长时间不出现「关闭」）。
@@ -211,6 +278,7 @@ class H(BaseHTTPRequestHandler):
         last_hb = 0.0
         last_lv = 0.0
         try:
+            # 告诉浏览器断线后 3 秒再重连；hello 让前端确认“已经连上”。
             self._chunk(b"retry: 3000\n\n")
             hello = {"k": "hello", "ts": time.time(), "pid": os.getpid()}
             self._ev(hello)
@@ -222,6 +290,7 @@ class H(BaseHTTPRequestHandler):
                 now = time.time()
                 if ev is not None:
                     self._ev(ev)
+                # 音量电平不需要每个事件都发，限制到约 10 Hz，降低带宽。
                 if now - last_lv >= 0.1:
                     last_lv = now
                     lv = self.app.bus.levels
@@ -236,6 +305,7 @@ class H(BaseHTTPRequestHandler):
         except Exception as e:                        # noqa: BLE001
             why = "异常 " + repr(e)
         finally:
+            # 无论正常停止还是异常断开，都必须退订并减计数，否则 bus 会泄漏队列。
             self.app.bus.unsub(sid)
             self.app.sse_n = max(0, int(getattr(self.app, "sse_n", 1)) - 1)
             util.log(f"事件通道关闭（剩 {self.app.sse_n} 条，端口 {self.client_address[1]}，{why}）",
@@ -246,11 +316,18 @@ class H(BaseHTTPRequestHandler):
                 pass
 
     def _ev(self, ev):
+        """把一条 Python 事件编码成 SSE 的 `data: ...\\n\\n` 格式。"""
         data = ("data: " + json.dumps(ev, ensure_ascii=False) + "\n\n").encode("utf-8")
         self._chunk(data)
 
 
 class _Httpd(ThreadingHTTPServer):
+    """带守护线程和地址复用的 HTTP 服务器。
+
+    `daemon_threads=True`：主进程退出时不用等待每个请求线程；
+    `allow_reuse_address=True`：快速重启时不被 TIME_WAIT 端口占用卡住；
+    `handle_error` 过滤客户端断连，避免控制台出现无意义 traceback。
+    """
     daemon_threads = True
     allow_reuse_address = True
 
@@ -263,6 +340,12 @@ class _Httpd(ThreadingHTTPServer):
 
 
 class Server:
+    """HTTP 服务的生命周期封装：找端口、启动后台线程、停止服务。
+
+    `App` 只关心业务；`Server` 负责把 `H` 类和 `App` 实例接起来。
+    端口从 `port` 开始向后试 12 个，避免 8899 被旧进程占用时直接起不来。
+    """
+
     def __init__(self, app, port=PORT, log=util.log):
         self.app = app
         self.log = log
@@ -271,6 +354,7 @@ class Server:
         self.thr = None
 
     def start(self):
+        """绑定端口并启动 `serve_forever` 后台线程，返回实际使用的端口。"""
         H.app = self.app
         ThreadingHTTPServer.allow_reuse_address = True
         ThreadingHTTPServer.daemon_threads = True
@@ -290,6 +374,7 @@ class Server:
         return self.port
 
     def stop(self):
+        """停止接收新请求并关闭监听 socket；已建立的请求线程由 daemon 机制回收。"""
         try:
             if self.httpd is not None:
                 self.httpd.shutdown()

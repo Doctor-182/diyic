@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QHBoxLayout, 
                                QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
 
 # 源码运行时是「pythonw vrdub/ui/ball.py」，没有包上下文，绝对导入会直接 ImportError；
-# 先把仓库根塞进 sys.path 并声明包名。冻结态（VRDub.exe --child ball）本来就有包上下文。
+# 先把仓库根塞进 sys.path 并声明包名。冻结态（VRDUB_CHILD=ball）本来就有包上下文。
 if __package__ in (None, ""):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
     __package__ = "vrdub.ui"

@@ -1,21 +1,51 @@
 # -*- coding: utf-8 -*-
-r"""启动文件：把配置、音频、两条识别链、三类显示窗口和 HTTP 服务组装成一个进程。
+r"""后端总启动文件：把配置、音频、两条识别链、三类显示窗口和 HTTP 服务组装成一个进程。
 
 这个文件本身不实现识别、翻译、合成，它更像“总装车间”：
 
-- `App` 持有所有长期对象（配置、总线、云端客户端、播放器、两条链、子进程）
-- `start()` 按固定顺序把音频、链路、HTTP 服务、悬浮窗逐个拉起来
-- `api_*` 方法给 `server.py` 调用，负责把网页/悬浮球的操作落到运行中的对象上
-- `run_forever()` 提供命令行下的 `q`、`m`、`t`、`c` 四个简易控制命令
+- `App` 持有所有长期对象（配置、总线、云端客户端、播放器、两条链、子进程）；
+- `start()` 按固定顺序把音频、链路、HTTP 服务、悬浮窗逐个拉起来；
+- `api_*` 方法给 `server.py` 调用，负责把网页/悬浮球的操作落到运行中的对象上；
+- `run_forever()` 提供命令行下的 `q`、`m`、`t`、`c` 四个简易控制命令。
 
-下面指令在配置好模型后等价于使用 run.bat 启动：
+读这个文件时建议先建立下面这张“地图”，再看具体方法：
+
+1. `App.__init__`：只创建对象、不启动任何硬件，所以构造 `App()` 不会开麦、不会开窗；
+2. `App.start`：真正启动的顺序是“日志 → 配置/人设 → 云端预热 → 两条链 → 音频 →
+   HTTP → 窗口 → 后台维护线程”；
+3. `start_mic`/`start_loop`/`start_player`：三路音频，分别对应“我说话”“对方说话”
+   “我听见声音”；
+4. `hud_*`/`danmaku_*`/`overlay_*`/`ui_*`：四类 Qt 子进程，后端通过 stdin 或 HTTP
+   控制它们；
+5. `api_*`：HTTP 接口的实际业务实现，`server.py` 只负责路由；
+6. `quit`/`main`/`_single_instance`：退出、单实例锁、命令行入口。
+
+Python 语法提示（给不熟悉 Python 的读者）：
+
+- `self` 相当于其他语言里的 `this`，每个实例方法的第一个参数；
+- `__init__` 是构造函数，创建对象时自动执行；
+- `@staticmethod` 表示这个方法不需要 `self`，只是挂在类下面的普通函数；
+- `threading.Thread(..., daemon=True)` 创建守护线程，主进程退出时它会被一起结束；
+- `subprocess.Popen(..., stdin=PIPE)` 启动子进程，并保留一根可以写 JSON 的管道；
+- `try/except Exception` 在这里大量用于“某一路坏了不要拖垮整个后端”的降级；
+- `with lock:` 是加锁/解锁的简写，离开缩进块会自动释放，防止忘记解锁。
+
+依赖分层（`import` 部分）：
+
+- 标准库：`collections`、`json`、`os`、`queue`、`re`、`subprocess`、`threading`、`time`；
+- 项目内部：`audio`（PortAudio/WASAPI）、`chains`（识别翻译链）、`asr`（识别）、
+  `tts`（合成）、`ocr`（屏幕识别）、`server`（HTTP）、`child`（Qt 子进程启动）；
+- 可选/懒加载：`numpy`、`ctypes`、`mss`、`PySide6` 等只在具体功能里导入，
+  这样缺一个可选依赖不会导致整个程序起不来。
+
+下面指令在配置好模型后等价于使用 `run.bat` 启动：
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
 $env:VRDUB_ROOT = (Get-Location).Path
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
-& "C:\ProgramData\miniconda3\envs\work-vrc-diyic\python.exe" -m vrdub.app
+& python.exe -m vrdub.app
 ```
 
 代码按 `# ==== 分区名` 切开，从上到下依次是：
@@ -35,6 +65,9 @@ import sys
 import threading
 import time
 
+# 项目内部模块。这里采用“顶层导入常用模块、函数内懒加载重依赖”的混合方式：
+# 顶层导入让依赖关系一眼可见；numpy/PySide6/mss 等放进函数，避免没装可选依赖时
+# 连 `python -m vrdub.app` 都无法启动。
 from vrdub.audio import audio
 from vrdub.core import bus as busmod
 from vrdub.pipeline import chains
@@ -64,7 +97,7 @@ ROOT = cfgmod.ROOT
 # ---- 子进程不能闪黑框 -------------------------------------------------------
 # hud/danmaku/ocr_overlay 都是 Qt 程序，用 python.exe 起会在屏幕上闪控制台窗口。
 # 起步方式统一问 child 模块：源码是 pythonw.exe + 脚本，装成 exe 之后是
-# VRDub.exe --child NAME（同一个 exe 自己再进来一次，跑那个子程序就退出）。
+# VRDub.exe + `VRDUB_CHILD` 环境变量（同一个 exe 自己再进来一次，跑那个子程序就退出）。
 CREATE_NO_WINDOW = childmod.CREATE_NO_WINDOW
 
 # 兼容老调用点（tools/dev 里的探针可能还引用它）
@@ -86,6 +119,19 @@ class App:
     """
 
     def __init__(self):
+        """只做对象初始化，不启动音频/窗口/网络。
+
+        这里创建的属性大致分五组：
+        - 进程级：`t0` 启动时间、`cfg` 配置、`bus` 事件总线、`stopping` 退出标记；
+        - 云端：`net` 套餐客户端、`net_payg` 按量客户端（只有克隆才用）；
+        - 能力对象：`asr` 识别、`mt` 翻译、`synth` 合成、`spk` 分人；
+        - 音频句柄：`player` 播放、`mic_cap` 麦克风、`loop_cap` 设备回环、
+          `proc_loop` 进程回环；
+        - 窗口/服务：`hud`、`danmaku`、`overlay`、`_ui`、`server`。
+
+        注意：构造函数里所有“可能失败”的硬件都没有打开；真正的启动在 `start()`，
+        这样单元测试可以只构造对象，不会占用麦克风或弹窗。
+        """
         # ---- 进程级状态 -------------------------------------------------
         self.t0 = time.time()
         self.cfg = cfgmod.Cfg()
@@ -166,6 +212,8 @@ class App:
                                                         "tag": rec.get("tag", "")}))
 
     # ================================================================ 启动
+    # 这一段是总装流程：先确认配置/日志，再启动识别与音频，最后才开 HTTP 和窗口。
+    # 顺序不能随便换——窗口一起来就会请求 /api/state，HTTP 必须已经 listen。
     def start(self):
         """按依赖顺序启动整个后端；任何一步失败都尽量降级而不是直接退出。
 
@@ -265,6 +313,8 @@ class App:
         return hk
 
     # ================================================================ 音频
+    # 三路音频互相独立：麦克风（我说）、设备/进程回环（对方说）、播放器（我输出）。
+    # 任一路失败只影响对应链，其他两路和窗口仍可工作；这是本项目最重要的降级边界。
     # ---------------------------------------------------------------- 设备绑定
     def _dev(self, kind, key, nk=None):
         """按「名字优先」解析设备索引。
@@ -566,6 +616,12 @@ class App:
         两路 dB 曲线做时移相关（±0.6 s，覆盖声学延迟和缓冲抖动）会非常高；
         而用户把同一句话说第二遍时，包络是另一场「演奏」，和合成音几乎不相关。
         这是唯一能把「我自己在说话」和「我的声音漏回来」分开的判据。
+
+        读法：
+        - `a` 是麦克风包络，`b` 是播放器包络，都先按时间裁剪到目标句附近；
+        - `np.interp` 把两条时间轴对齐，解决采样时间不完全一致的问题；
+        - `np.corrcoef` 的值在 `-1~1`，越接近 `1` 越像同一段声音；
+        - 对 `-0.6~+0.6 s` 的多个偏移取最大值，覆盖声卡/蓝牙带来的延迟差。
         """
         try:
             import numpy as np
@@ -603,6 +659,10 @@ class App:
         · 真实漏音 = 同一段音频 → 峰值 0.3~0.9（实测）；
         · 用户把同一句话说第二遍 = 完全不同的波形 → 峰值 <0.05。
         这是回声检测的主判据；电平包络 / 文本相似度都只是辅助。
+
+        和 `_out_echo` 的区别：这里比较的是**波形**，不是 dB 包络。波形相关能区分
+        “同一句话重复说一遍”和“同一段录音漏回来”，但计算量更大，所以只在
+        候选段上做；日常判断仍先用轻量的包络相关。
         """
         try:
             import numpy as np
@@ -712,10 +772,17 @@ class App:
     # 一旦真的分配不出来就是 MemoryError 整个进程消失（网页直接打不开）。
     # 所以主动盯着自己：软线先释放能释放的，硬线自己退出让 run.bat 的循环把它拉起来。
     def _rss_mb(self):
+        """返回当前进程的常驻内存（RSS，单位 MB）；拿不到时返回 `0.0`。
+
+        这里直接调 Windows 的 `GetProcessMemoryInfo`，因为标准库没有跨平台的
+        进程内存查询；`ctypes` 让我们不用额外装 `psutil` 就能读系统 API。
+        `PMC` 是 Windows 定义的结构体，字段顺序必须和 C 头文件完全一致。
+        """
         try:
             import ctypes
             import ctypes.wintypes as wt
 
+            # 对应 PROCESS_MEMORY_COUNTERS；少一个字段都会读错后续内存。
             class PMC(ctypes.Structure):
                 _fields_ = [("cb", wt.DWORD), ("PageFaultCount", wt.DWORD),
                             ("PeakWorkingSetSize", ctypes.c_size_t),
@@ -833,6 +900,8 @@ class App:
             time.sleep(0.25)
 
     # ================================================================ 小窗口
+    # 悬浮球和说话人名单是“拉模式”：后端不推送，窗口自己定时请求 /api/state 等接口。
+    # 好处是后端重启后窗口能自动恢复；坏处是每个窗口都要自己处理 HTTP 失败重试。
     def ui_start(self, name):
         """起一个小窗口子进程（ball=悬浮球 / spkui=说话人名单）。
 
@@ -853,6 +922,7 @@ class App:
                                        or os.environ.get("VRDUB_PORT") or 8899))
         except Exception:                               # noqa: BLE001
             pass
+        env = childmod.env(name, base=env)
         try:
             log = open(os.path.join(cfgmod.OUT, name + ".log"), "ab")
             p = subprocess.Popen(childmod.argv(name), stdin=subprocess.DEVNULL,
@@ -891,6 +961,8 @@ class App:
                 "alive": bool(p is not None and p.poll() is None)}
 
     # ================================================================ 浮窗
+    # HUD/弹幕/原位浮现是“推模式”：后端通过子进程 stdin 写一行一个 JSON。
+    # 这里的方法只负责起进程、发配置、发字幕、保活；真正的绘制在 ui/*.py 子进程里。
     def hud_start(self):
         """启动 Qt 浮窗子进程，并通过 stdin 下发第一帧配置。"""
         self.hud_stop()
@@ -900,6 +972,7 @@ class App:
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
         env.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+        env = childmod.env("hud", base=env)
         self.hud_log = open(os.path.join(cfgmod.OUT, "hud.log"), "ab")
         try:
             self.hud = subprocess.Popen(childmod.argv("hud"),
@@ -962,6 +1035,11 @@ class App:
                 float(b[2]) / d, float(b[3]) / d)
 
     def _overlay_cfg(self):
+        """把 C 链原位浮现需要的显示参数收成一个 JSON 对象。
+
+        `op="cfg"` 是子进程协议里的“更新配置”操作；字段使用普通 int/float/bool，
+        子进程不需要理解后端配置的全部内容。
+        """
         return {"op": "cfg",
                 "hold": float(self.cfg.get("ocr_hold", 3.5)),
                 "fade": float(self.cfg.get("ocr_fade", 0.6)),
@@ -979,6 +1057,7 @@ class App:
             return
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
+        env = childmod.env("ocr_overlay", base=env)
         self.overlay_log = open(os.path.join(cfgmod.OUT, "overlay.log"), "ab")
         try:
             self.overlay = subprocess.Popen(childmod.argv("ocr_overlay"),
@@ -1087,6 +1166,7 @@ class App:
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
         env.setdefault("QT_ENABLE_HIGHDPI_SCALING", "1")
+        env = childmod.env("danmaku", base=env)
         self.danmaku_log = open(os.path.join(cfgmod.OUT, "danmaku.log"), "ab")
         try:
             self.danmaku = subprocess.Popen(childmod.argv("danmaku"),
@@ -1101,6 +1181,7 @@ class App:
             util.log(f"弹幕浮窗起不来：{e!r}", "warn", "danmaku")
 
     def _danmaku_cfg(self):
+        """把弹幕窗口的显示参数收成一个 JSON 对象（`op="cfg"`）。"""
         return {"op": "cfg",
                 "lanes": int(self.cfg.get("danmaku_lanes", 4)),
                 "dur_s": float(self.cfg.get("danmaku_speed", 7.0)),
@@ -1164,6 +1245,7 @@ class App:
             self.bus.unsub(sid)
 
     # ================================================================ 状态
+    # `state()` 是前端首屏的唯一快照；`api_*` 是按钮操作。快照只读，操作才改状态。
     def devices(self):
         """列出音频设备，缓存 4 秒；网页轮询 `/api/state` 时不会每次都枚举 WASAPI。"""
         t, d = self._dev_cache
@@ -1272,6 +1354,7 @@ class App:
         t0 = [time.time()]
 
         def lap(name):
+            """记录上一段耗时；超过 400 ms 就写日志，用来定位首屏卡顿。"""
             # 每段耗时超过 400 ms 就在日志里点名，避免“控制台越用越卡”查不到源头。
             now = time.time()
             dt = (now - t0[0]) * 1000.0
@@ -1430,6 +1513,8 @@ class App:
                 "probe": "ok" if probe is True else ("fail" if probe is False else "未测")}
 
     # ================================================================ 改配置
+    # 配置更新统一走 `api_cfg`：先落盘，再按 changed 键做最小副作用，最后广播。
+    # 这里最容易出错的是“只改一个音量却重启整条链”，所以 `apply()` 必须按 key 分发。
     def _gguf_fit_error(self, patch):
         """切到 GGUF 档之前先算显存：装不下就返回一段人话，装得下返回空串。"""
         pairs = []
@@ -1494,6 +1579,9 @@ class App:
         光改配置是不够的：已经进识别队列的块、已经排队等合成的句子、
         已经塞进播放器缓冲的音频，都不会自己消失。用户按「停止」看到的
         「还在动、还在响」全部来自这里没清。
+
+        参数 `keys` 是本次变化的配置键集合；只有“从开变关”的键才触发清理，
+        避免用户只是调音量时把正在说的句子误杀。
         """
         asr_on = bool(self.cfg.get("asr_on", True))
         mt_on = bool(self.cfg.get("mt_on", True))
@@ -1610,6 +1698,12 @@ class App:
 
         关键设计：只处理 `changed` 里出现的键，避免“改一个音量”把所有设备、
         模型、窗口全部重启一遍。每个分支都尽量幂等，重复调用不会叠加副作用。
+
+        可以把这里理解成“配置键 → 副作用”的分发表：
+        - 设备类键 → `reopen_audio()` 整体重开音频；
+        - 链开关 → `_apply_chain_gates()` 取消在途任务；
+        - 引擎/模型键 → 后台预热或卸载；
+        - 窗口类键 → 只给对应窗口发 `cfg`，不重启别的窗口。
         """
         keys = set(changed)
         if keys & {"out_dev", "mic_dev", "loop_dev", "mon_dev", "mon_on",
@@ -2059,6 +2153,7 @@ class App:
             job.update(voice_id=vid, phase="云端部署", endpoint=r.get("endpoint", ""))
 
             def prog(i, n, st):
+                """云端部署进度回调：把轮询次数/状态写进 job，供前端显示。"""
                 job.update(tries=i, tries_max=n,
                            phase="云端部署" + ((" · " + st) if st else ""))
 
@@ -2320,6 +2415,7 @@ class App:
         env = dict(os.environ)
         env["PYTHONIOENCODING"] = "utf-8"
         out_fp = os.path.join(cfgmod.OUT, "region_pick.json")
+        env = childmod.env("region_picker", ["--out", out_fp], base=env)
         try:
             if os.path.exists(out_fp):
                 os.remove(out_fp)
@@ -2391,6 +2487,8 @@ class App:
         return {"ok": True, "hud": True}
 
     # ================================================================ 退出
+    # 退出顺序与启动相反：先让窗口自己走，再停采集/播放，最后关 HTTP。
+    # 这样窗口不会在关闭过程中继续请求已经停掉的后端，日志也更干净。
     def quit(self):
         """按“先通知子进程，再停采集/播放，最后关服务”的顺序退出。
 
@@ -2473,23 +2571,28 @@ def _single_instance():
         return False
 
 
-def main(argv):
-    """处理子进程入口、拿单实例锁、构造 `App`，然后进入常驻循环。"""
-    rc_child = childmod.run_if_child(argv)
+def main():
+    """
+    处理子进程入口、拿单实例锁、构造 `App`，然后进入常驻循环。
+    """
+    # 获取当前进程的返回码，如果是子进程则直接返回给父进程，父进程再决定是否退出
+    rc_child = childmod.run_if_child()
+
+    # 如果是子进程，则直接返回子进程的返回码，父进程会根据返回码决定是否退出
     if rc_child is not None:
         return rc_child
-    # 旧的三个启动开关已经移除，不能再让它们悄悄改变启动行为。
-    removed = [a for a in argv if a in ("--no-hud", "--selftest", "--force")]
-    if removed:
-        print("参数已移除：%s；只支持 python -m vrdub.app" % "、".join(removed))
-        return 2
+    
+    # 如果是父进程，则继续执行后续逻辑，这里如果 VRDUB_PARENT_WATCH 环境变量如果为 1 代表父进程需要监控子进程的状态，如果子进程退出，则父进程也会退出
     if os.environ.get("VRDUB_PARENT_WATCH") == "1":
-        childmod.watch_parent()
+        childmod.watch_parent() # 监控父进程状态，如果父进程退出，则子进程也会退出
+
+    # 拿独占锁，避免同时起两个后端；前端由开发者自己启动
     if not _single_instance():
-        # 已有实例时不再起第二个后端；前端由开发者自己启动。
         url = "http://127.0.0.1:%d/" % srvmod.PORT
         print("已经有一个 vrdub API 在跑了：%s （日志 %s）" % (url, util.OUT))
         return 0
+
+    # 进入主循环
     app = App()
     try:
         app.run_forever()
@@ -2499,4 +2602,9 @@ def main(argv):
     return 0
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    """
+    __name__ 是 Python 为每个模块自动设置的内置变量，用来表示模块当前的运行身份。
+    只有当前文件被直接运行、而不是被其他 Python 文件 import 时，才进入主程序函数
+    这里不读取命令行参数，父进程和子进程都只按环境变量/配置文件决定行为
+    """
+    sys.exit(main())
