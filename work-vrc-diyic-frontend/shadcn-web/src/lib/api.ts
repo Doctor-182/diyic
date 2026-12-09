@@ -189,13 +189,6 @@ export function ocrRegion(region: number[]): Promise<ApiResult> {
   });
 }
 
-export function pickRegion(): Promise<ApiResult> {
-  return request<ApiResult>("/region/pick", {
-    method: "POST",
-    body: JSON.stringify({}),
-  });
-}
-
 export function clearHistory(): Promise<ApiResult> {
   return request<ApiResult>("/clear", {
     method: "POST",
@@ -203,10 +196,24 @@ export function clearHistory(): Promise<ApiResult> {
   });
 }
 
-export function hudPreview(text: string): Promise<ApiResult> {
-  return request<ApiResult>("/dk_preview", {
+export interface TextSendResult extends ApiResult {
+  src?: string;
+  dst?: string;
+  lang?: string;
+  spoke?: boolean;
+  sent?: boolean;
+  cb_note?: string;
+}
+
+export function textSend(body: {
+  text: string;
+  tts?: boolean;
+  chatbox?: boolean;
+  lang?: string;
+}): Promise<TextSendResult> {
+  return request<TextSendResult>("/text_send", {
     method: "POST",
-    body: JSON.stringify({ chain: "A", src: text, dst: text }),
+    body: JSON.stringify(body),
   });
 }
 

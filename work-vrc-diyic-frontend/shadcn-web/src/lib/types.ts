@@ -30,18 +30,6 @@ export interface AppConfig {
   persona_custom?: string;
   speed?: number;
   tts_engine?: string;
-  hud_on?: boolean;
-  hud_click?: boolean;
-  hud_alpha?: number;
-  hud_scale?: number;
-  hud_rows?: number;
-  hud_x?: number;
-  hud_y?: number;
-  ball_on?: boolean;
-  spkui_on?: boolean;
-  danmaku?: boolean;
-  danmaku_style?: string;
-  danmaku_src?: string;
   ocr_mode?: string;
   ocr_src?: string;
   ocr_region?: number[];
@@ -131,18 +119,6 @@ export interface MicState {
   reason?: string;
 }
 
-export interface HudState {
-  on?: boolean;
-  click?: boolean;
-  x?: number;
-  y?: number;
-}
-
-export interface DanmakuState {
-  on?: boolean;
-  style?: string;
-}
-
 export interface SpeakerState {
   enrolled?: Record<string, string>;
   names?: Record<string, string>;
@@ -173,8 +149,6 @@ export interface BackendState {
   voices?: Voice[];
   persona?: { cards?: PersonaCard[]; custom?: string };
   metrics?: Metrics;
-  hud?: HudState;
-  danmaku?: DanmakuState;
   spk?: SpeakerState;
   mic?: MicState;
   ocr?: OcrState;

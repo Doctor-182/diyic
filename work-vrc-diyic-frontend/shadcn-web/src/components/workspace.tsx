@@ -12,7 +12,6 @@ import {
   Languages,
   MessageSquare,
   Mic,
-  MonitorPlay,
   Palette,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,7 +29,6 @@ import { useBackend } from "@/components/backend-provider";
 import { LiveView } from "@/components/views/live";
 import { AudioView } from "@/components/views/audio";
 import { VoiceView } from "@/components/views/voice";
-import { OverlayView } from "@/components/views/overlay";
 import { OcrView } from "@/components/views/ocr";
 import { SettingsView } from "@/components/views/settings";
 import { ApiConsoleView } from "@/components/views/api-console";
@@ -40,7 +38,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-type ViewId = "overview" | "live" | "audio" | "voice" | "overlay" | "ocr" | "settings" | "theme" | "api";
+type ViewId = "overview" | "live" | "audio" | "voice" | "ocr" | "settings" | "theme" | "api";
 
 type NavItem = {
   key: string;
@@ -57,7 +55,6 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       { key: "live", label: "实时转译", icon: Radio, view: "live" },
       { key: "audio", label: "声音设备", icon: AudioLines, view: "audio" },
       { key: "voice", label: "定制人设", icon: UserRound, view: "voice" },
-      { key: "overlay", label: "浮窗弹幕", icon: MonitorPlay, view: "overlay" },
       { key: "ocr", label: "屏幕识别", icon: ScanLine, view: "ocr" },
     ],
   },
@@ -202,8 +199,6 @@ export function Workspace() {
         return <AudioView />;
       case "voice":
         return <VoiceView />;
-      case "overlay":
-        return <OverlayView />;
       case "ocr":
         return <OcrView />;
       case "settings":

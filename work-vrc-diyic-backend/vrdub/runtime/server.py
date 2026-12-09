@@ -5,7 +5,7 @@
 
 1. 接收前端发来的 HTTP 请求，按路径转给 `App` 对象里的 `api_*` 方法；
 2. 用 Server-Sent Events（SSE）把后端事件持续推给浏览器；
-3. 给浮窗截图、OCR 裁剪图提供只读文件下载；
+3. 给 OCR 裁剪图提供只读文件下载；
 4. 管理端口、线程、断连和退出。
 
 为什么使用 Python 标准库的 `http.server`：
@@ -36,7 +36,7 @@
   → self._body() 解析 JSON
   → self.app.api_mic(body)
   → App.set_mic(True)
-  → 写配置 + 更新总线 + 通知 HUD + 广播 st 事件
+   → 写配置 + 更新总线 + 通过 SSE 广播 st 事件
   → H._json(...) 把结果写回浏览器
 ```
 
@@ -67,11 +67,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from vrdub.core import util
 from vrdub.core import version
 
-# 端口默认 8899；VRDUB_PORT 可覆盖——冒烟测试/多开时用它避开正在跑的那一份。
+# 端口默认 8899；VRDUB_PORT 只用于测试/临时换端口，正常运行保持固定。
 PORT = int(os.environ.get("VRDUB_PORT") or 8899)
-from vrdub.core import paths as _paths
-
-OUT = _paths.OUT
 
 
 class H(BaseHTTPRequestHandler):
@@ -154,7 +151,7 @@ class H(BaseHTTPRequestHandler):
         try:
             # ---- 状态/设备/指标/健康检查 ----
             if path == "/api/state":
-                # 首屏快照：前端一次拿到配置、设备、指标、窗口、日志、ASR 状态。
+                # 首屏快照：前端一次拿到配置、设备、指标、日志、ASR 状态。
                 return self._json(self.app.state())
             if path == "/api/devices":
                 # 单独的设备列表；state 里也有，但设备面板可以只刷新这一项。
@@ -185,9 +182,6 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/spk":
                 # 分人名单；POST 才改名/忘记/重置。
                 return self._json(self.app.api_spk({}))
-            if path == "/api/win":
-                # 悬浮球/说话人小窗口的开关和 PID。
-                return self._json(self.app.api_win({}))
             if path == "/api/stacks":
                 # 排障接口：把所有线程的调用栈写到 logs/stacks.txt。
                 return self._json(self.app.api_stacks({}))
@@ -195,16 +189,10 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/events":
                 # 注意：这里没有 return 普通 JSON，连接会一直保持到客户端断开。
                 return self._sse()
-            # ---- 只读图片：最近一次 OCR 裁剪图、浮窗自截图 ----
+            # ---- 只读图片：最近一次 OCR 裁剪图 ----
             if path.startswith("/api/ocr/crop") and self.app.last_crop:
-                # OCR 框选后的裁剪图；路径来自 App.last_crop，不接受任意文件路径。
+                # OCR 区域最近一次的裁剪图；路径来自 App.last_crop，不接受任意文件路径。
                 fp = self.app.last_crop
-                if os.path.exists(fp):
-                    with open(fp, "rb") as fh:
-                        return self._raw(fh.read(), "image/png")
-            if path.startswith("/shot/"):                 # 浮窗自截图
-                # 只允许读 OUT 目录下的截图，文件名来自 HUD 自己上报的 /shot/xxx。
-                fp = os.path.join(OUT, path[len("/shot/"):])
                 if os.path.exists(fp):
                     with open(fp, "rb") as fh:
                         return self._raw(fh.read(), "image/png")
@@ -250,9 +238,6 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/voice_del":
                 # 删除自定义音色；云端删除失败也不阻止本地移除。
                 return self._json(self.app.api_voice_del(body))
-            if path == "/api/dk_preview":
-                # 弹幕/浮窗的假数据试放；不合成、不出声、不花钱。
-                return self._json(self.app.api_dk_preview(body))
             if path == "/api/spk":
                 # 分人名单的写操作：改名、忘记某编号、整体重置。
                 return self._json(self.app.api_spk(body))
@@ -260,11 +245,8 @@ class H(BaseHTTPRequestHandler):
                 # 闭环自测：从文字直接走“翻译→合成→播放”，跳过 ASR。
                 return self._json(self.app.api_inject(body))
             if path == "/api/text_send":
-                # 悬浮球手打一句话：可按勾选决定是否合成、是否发 VRChat 聊天框。
+                # Web 控制台手打一句话：可按勾选决定是否合成、是否发 VRChat 聊天框。
                 return self._json(self.app.api_text_send(body))
-            if path == "/api/win":
-                # 起停悬浮球/说话人窗口；具体由 App.ui_start/ui_stop 执行。
-                return self._json(self.app.api_win(body))
             if path == "/api/mic":
                 # 开麦/闭麦；body 不带 on 时表示“切换当前状态”。
                 return self._json(self.app.api_mic(body))
@@ -272,7 +254,7 @@ class H(BaseHTTPRequestHandler):
                 # 五个链总闸：out_on、in_on、ocr_on、asr_on、mt_on。
                 return self._json(self.app.api_chains(body))
             if path == "/api/ocr/region":
-                # 保存 OCR 框选区域，并立即截一张裁剪图给前端预览。
+                # 保存 OCR 区域，并立即截一张裁剪图给前端预览。
                 return self._json(self.app.api_ocr_region(body))
             if path == "/api/ocr/test":
                 # C 链完整自检：抓屏→识别→翻译，返回耗时和样例。
@@ -280,9 +262,6 @@ class H(BaseHTTPRequestHandler):
             if path == "/api/ocr/once":
                 # 单帧识别；快捷键 F6 和控制台按钮都走这里。
                 return self._json(self.app.api_ocr_once(body))
-            if path == "/api/region/pick":
-                # 拉起全屏选区器，用户拖框并确认后写回 ocr_region。
-                return self._json(self.app.api_region_pick(body))
             if path == "/api/clear":
                 # 只清空事件总线里的字幕历史，不停链路。
                 self.app.bus.clear()
@@ -294,9 +273,6 @@ class H(BaseHTTPRequestHandler):
                 extra = str((body or {}).get("extra") or "")[:400]
                 util.log(f"[web] {msg} {extra}", "warn", "web")
                 return self._json({"ok": True})
-            if path == "/api/hud":
-                # 浮窗参数和截图；参数最终仍走 App.api_cfg 的同一套热更新。
-                return self._json(self.app.api_hud(body))
             if path == "/api/quit":
                 # 退出不能在请求线程里同步做：先返回响应，再让后台线程收尾，
                 # 否则浏览器可能看到连接被提前掐断而不是 {"ok": true}。
@@ -409,10 +385,11 @@ class _Httpd(ThreadingHTTPServer):
 
 
 class Server:
-    """HTTP 服务的生命周期封装：找端口、启动后台线程、停止服务。
+    """HTTP 服务的生命周期封装：绑定固定端口、启动后台线程、停止服务。
 
     `App` 只关心业务；`Server` 负责把 `H` 类和 `App` 实例接起来。
-    端口从 `port` 开始向后试 12 个，避免 8899 被旧进程占用时直接起不来。
+    端口固定为 `VRDUB_PORT`（默认 8899）；被占用时直接报错。
+    这样第二个后端进程无法悄悄换到 8900，单实例语义由操作系统端口占用保证。
     """
 
     def __init__(self, app, port=PORT, log=util.log):
@@ -427,15 +404,10 @@ class Server:
         H.app = self.app
         ThreadingHTTPServer.allow_reuse_address = True
         ThreadingHTTPServer.daemon_threads = True
-        for port in range(self.port, self.port + 12):
-            try:
-                self.httpd = _Httpd(("127.0.0.1", port), H)
-                self.port = port
-                break
-            except OSError as e:
-                self.log(f"端口 {port} 占用（{e}），换下一个", "warn", "srv")
-        if self.httpd is None:
-            raise RuntimeError("8899 起不来：端口全被占")
+        try:
+            self.httpd = _Httpd(("127.0.0.1", self.port), H)
+        except OSError as e:
+            raise RuntimeError(f"端口 {self.port} 已被占用，后端可能已经在运行：{e}") from e
         self.thr = threading.Thread(target=self.httpd.serve_forever, kwargs={"poll_interval": 0.2},
                                     name="http", daemon=True)
         self.thr.start()

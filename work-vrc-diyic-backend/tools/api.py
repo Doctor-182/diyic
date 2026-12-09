@@ -34,7 +34,7 @@ def main():
     cmd = a[0]
     if cmd == "state":
         s = get("/api/state")
-        print(json.dumps({k: s.get(k) for k in ("ok", "uptime_s", "mic", "asr", "hud")}, ensure_ascii=False))
+        print(json.dumps({k: s.get(k) for k in ("ok", "uptime_s", "mic", "asr")}, ensure_ascii=False))
         print("cfg:", json.dumps({k: v for k, v in s["cfg"].items() if k in
               ("out_on", "in_on", "ocr_on", "mic_dev", "out_dev", "loop_dev", "mic_on", "speed", "card")}, ensure_ascii=False))
     elif cmd == "cfg":

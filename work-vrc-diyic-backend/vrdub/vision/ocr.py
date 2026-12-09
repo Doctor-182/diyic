@@ -106,7 +106,7 @@ class OcrChain:
                  on_clear: Optional[Callable] = None, log: Optional[Callable] = None,
                  translator: Any = None, on_raw: Optional[Callable] = None,
                  net: Any = None):
-        # 必须在任何 Qt/HWND 之前设 DPI 感知，否则 150% 缩放下 ROI 坐标错位
+        # 必须在任何窗口库/HWND 之前设 DPI 感知，否则 150% 缩放下 ROI 坐标错位
         self.dpi_mode = ensure_dpi_aware()
         self.cfg = cfg if cfg is not None else {}
         self.on_text = on_text

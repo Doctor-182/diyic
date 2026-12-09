@@ -28,7 +28,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { getOcrCrop, ocrRegion, pickRegion } from "@/lib/api";
+import { getOcrCrop, ocrRegion } from "@/lib/api";
 
 const LANGS = [
   { value: "auto", label: "自动判断" },
@@ -84,20 +84,11 @@ export function OcrView() {
         actions={
           <Button
             variant="outline"
-            onClick={() =>
-              void run(
-                "pick",
-                async () => {
-                  await pickRegion();
-                  await refreshPreview();
-                  notify("区域已更新，正在刷新预览", "success");
-                },
-              )
-            }
-            disabled={busy.pick}
+            onClick={() => void refreshPreview()}
+            disabled={busy.preview}
           >
             <Crosshair />
-            重新框选
+            刷新裁图
           </Button>
         }
       />

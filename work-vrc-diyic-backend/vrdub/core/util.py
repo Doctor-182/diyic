@@ -51,8 +51,7 @@ _LOG_PATH = ""
 # 日志轮转：一个文件最多 8 MB，留一份 .1 备份。以前是 "ab" 无限追加，
 # out\ 长到 362 MB / 5929 个文件，用户想发日志给我都没法发。
 LOG_MAX_MB = 8.0
-LOG_FILES = ("err.log", "hud.log", "overlay.log", "danmaku.log",
-             "tray.log", "backend.log", "backend.err.log", "keepalive.log")
+LOG_FILES = ("err.log", "tray.log", "backend.log", "backend.err.log", "keepalive.log")
 
 
 def rotate_logs(limit_mb: float = None):
@@ -77,7 +76,7 @@ def rotate_logs(limit_mb: float = None):
 def hide_from_capture(widget) -> bool:
     """让这个窗口对屏幕抓取不可见（Win10 2004+ 的 WDA_EXCLUDEFROMCAPTURE）。
 
-    为什么必须有：C 链（OCR 原处浮现）和弹幕/浮窗都是置顶绘制层，抓屏会把它们自己也抓进去，
+    为什么必须有：旧的置顶绘制层会让抓屏把自己也抓进去，
     于是「屏幕上的中文 → 再 OCR → 再翻译 → 再画」形成自反馈，屏幕上越翻越乱。
     加了这条之后，人眼看得见、抓屏看不见。
     """

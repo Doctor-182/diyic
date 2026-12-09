@@ -9,7 +9,7 @@ def get(p):
     with urllib.request.urlopen(BASE + p, timeout=10) as r: return json.loads(r.read().decode())
 
 print("cfg", post("/api/cfg", {"mic_dev": 24, "out_dev": 20, "loop_dev": 25,
-                               "card": "natural", "hud_on": False, "dbg_timing": True,
+                               "card": "natural", "dbg_timing": True,
                                "echo_guard": True})["cfg"]["mic_dev"])
 time.sleep(1.0)
 st = get("/api/state"); print("mic", st.get("mic"))

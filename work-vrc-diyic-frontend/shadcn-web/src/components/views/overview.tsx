@@ -28,6 +28,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
+import { QuickSendPanel, SpeakerPanel } from "@/components/quick-panels";
 import {
   CHAIN_LABELS,
   formatNumber,
@@ -381,6 +382,8 @@ export function OverviewView({
               />
             )}
           </Panel>
+          <QuickSendPanel />
+          <SpeakerPanel />
         </div>
       </div>
 

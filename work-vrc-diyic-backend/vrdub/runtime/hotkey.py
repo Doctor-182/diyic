@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""热键：小键盘 + 识别一帧，小键盘 - 框选范围；CapsLock 闭麦，F7 常驻，F8 B 链，F9 清屏。
+"""热键：小键盘 + / - 识别一帧；CapsLock 闭麦，F7 常驻，F8 B 链，F9 清屏。
 
 两条路一起用，谁先看到谁算：
 1) RegisterHotKey + 消息循环——操作系统直接把按键派给我们，轻点不会漏，
@@ -21,7 +21,7 @@ from vrdub.core import util
 
 VK = {"caps": 0x14, "f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77,
       "f9": 0x78, "f10": 0x79,
-      # 小键盘：加号=识别一帧，减号=框选范围（不和任何软件抢键）
+      # 小键盘：加号、减号都识别一帧（不和任何软件抢键）
       "add": 0x6B, "sub": 0x6D}
 _LL = ctypes.windll.user32
 WM_HOTKEY = 0x0312
@@ -46,13 +46,12 @@ def _latch(vk: int) -> bool:
 
 class Hotkeys:
     def __init__(self, on_mic=None, on_b=None, on_clear=None, on_ocr=None,
-                 on_shot=None, on_pick=None, log=util.log):
+                 on_shot=None, log=util.log):
         self.on_mic = on_mic
         self.on_b = on_b
         self.on_clear = on_clear
         self.on_ocr = on_ocr
-        self.on_shot = on_shot          # 识别这一帧（小键盘 + / F6）
-        self.on_pick = on_pick          # 框选范围（小键盘 - / F5）
+        self.on_shot = on_shot          # 识别这一帧（小键盘 + / F5 / F6）
         self.log = log
         self._run = False
         self._thr = None                # 轮询线程
@@ -77,7 +76,7 @@ class Hotkeys:
         time.sleep(0.12)                # 让注册结果先落地，日志才准确
         reg = ", ".join(_LABEL.get(k, k.upper()) for k in self._registered.values()
                         if not k.startswith(("add", "sub"))) or ""
-        self.log("热键就绪：小键盘 + 识别一帧 / 小键盘 - 框选范围 / CapsLock 闭麦 / "
+        self.log("热键就绪：小键盘 + / - 识别一帧 / CapsLock 闭麦 / "
                  "F7 常驻识别 / F8 B链 / F9 清屏（F5/F6 同功能，备用）"
                  + ("；系统级注册：%d 个" % len(self._registered)),
                  "info", "key")
@@ -95,8 +94,8 @@ class Hotkeys:
         self.last = {"name": _LABEL.get(name, name.upper()),
                      "ts": time.time(), "n": int(self.last.get("n", 0)) + 1}
         self.log("按下 %s" % _LABEL.get(name, name.upper()), "info", "key")
-        fn = {"add": self.on_shot, "sub": self.on_pick,
-              "f5": self.on_pick, "f6": self.on_shot, "f7": self.on_ocr,
+        fn = {"add": self.on_shot, "sub": self.on_shot,
+              "f5": self.on_shot, "f6": self.on_shot, "f7": self.on_ocr,
               "f8": self.on_b, "f9": self.on_clear, "f10": None}.get(name)
         try:
             if name == "f10":

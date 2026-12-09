@@ -7,7 +7,7 @@
   * 而且必须先 SetProcessDpiAwarenessContext(-4)，否则 150% 缩放下拿到的是 1707x1067
     的逻辑分辨率，ROI 坐标会和真实像素错位。
 
-进程级 DPI awareness 只能设一次；Qt / 别的库若先设了，这里会返回已设的状态而不是报错。
+进程级 DPI awareness 只能设一次；别的库若先设了，这里会返回已设的状态而不是报错。
 """
 from __future__ import annotations
 

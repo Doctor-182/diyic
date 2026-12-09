@@ -22,7 +22,7 @@ GGUF（那是 Openresearchtools-Engine 的 fork），社区能下的 471 MB 版�
   · 存档：%LOCALAPPDATA%\VRDub\config\speakers.json（中心向量 + 编号 + 名字 + 段数 + 最后出现）。
     重启程序、重启电脑都还在；「清空」才会真的忘掉。
   · 跑在独立线程里、按段排队：B 链的字幕不等它，算完 bus.upd(seg, spk=编号, spk_name=名字)，
-    弹幕/浮窗本来就是「同 id 原地换字」，所以看到的是标号晚到 100–450 ms。
+    网页字幕本来就是「同 id 原地换字」，所以看到的是标号晚到 100–450 ms。
 
 实测（本机，VRChat + qwen17 同时跑，负载很高）：
   1.5 s 输入 / 2 线程 ≈ 94 ms，全段（4–9 s）/ 4 线程 ≈ 115 ms；机器空闲时更快。
@@ -597,7 +597,7 @@ class Speaker:
             self._th = threading.Thread(target=self._worker, name="spk", daemon=True)
             self._th.start()
         # 存的是总线里那个 seg 对象本身（不是副本）：算完要原地 upd 才能让
-        # 弹幕/浮窗/网页都看到编号，副本改了外面看不见。
+        # 网页看到的是副本，副本改了外面看不见。
         item = (str(seg.get("id") or ""), seg, pcm, sr_in)
         try:
             self._q.put_nowait(item)

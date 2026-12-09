@@ -209,14 +209,6 @@ DEFAULTS = {
     "leak_gate": False,         # 麦克风 vs B 链「电平包络相关」判漏音
     "bleed_lvl": False,         # 用「B 链那一刻更响」判漏音
     "mt_model": "qwen3.6-flash",
-    # 浮窗
-    "hud_on": True,
-    "hud_alpha": 92,
-    "hud_scale": 100,
-    "hud_rows": 8,
-    "hud_click": False,
-    "hud_x": -1,
-    "hud_y": -1,
     # VRChat chatbox（OSC UDP 9000）：只发 A 链日文译文，B 链绝不进
     "chatbox_on": True,
     # chatbox 的文本走云端识别（更准）。聊天框不需要抢在「我说话说完之前」发出去，
@@ -227,20 +219,7 @@ DEFAULTS = {
     "chatbox_notify": False,
     "osc_host": "127.0.0.1",
     "osc_port": 9000,
-    # 弹幕浮窗（识别结果像弹幕一样划过屏幕）
-    "danmaku": True,
-    "danmaku_speed": 7.0,       # 秒/屏宽
-    "danmaku_lanes": 4,
-    "danmaku_font": 20,
-    "danmaku_top": 0.12,        # 屏幕高度的起点比例
-    "danmaku_max": 6,
-    "danmaku_scale": 100,       # 弹幕整体大小 %（60–200，和字幕浮窗各自独立）
-    "danmaku_alpha": 100,       # 弹幕不透明度 %（40–100）
-    "danmaku_style": "card",    # card 卡片 / plain 纯描边 / bar 只留色条 / neon 发光
-    "danmaku_src": True,        # 副行显示原文
     # 分人（说话人分离）：只给 B 链看「这句话像不像同一个人在说」
-    "ball_on": True,            # 桌面悬浮球（点开就能改 A 链语言/设备、打一句中文发聊天框）
-    "spkui_on": True,           # 说话人名单窗口（起名、删人、调门限）
     "spk_on": True,             # 开关；关掉 = 不算向量、不标号（省 100 ms CPU/段）
     "spk_th": 0.72,             # 判同一人的余弦门限（0.4–0.98）
     "spk_max": 12,              # 最多记几个人（2–24）；满了淘汰「没起名且最久没出现」的，起过名的永不淘汰
@@ -252,16 +231,9 @@ DEFAULTS = {
     "spk_model": "",            # 模型路径，空 = 项目根 models/spk/voxceleb.onnx
     # OCR
     "ocr_region": [0, 0, 0, 0],
+    "ocr_label_strip": False,  # 是否剔除气泡左上角的说话人名字行
     "ocr_fps": 6,
     "ocr_poll": 0.35,
-    # C 链「原处浮现」覆盖层：翻出来的中文直接贴在原文那个位置，停 hold 秒再淡出
-    "ocr_overlay": True,        # 总开关（关掉就只走右下浮窗/控制台）
-    "ocr_overlay_src": True,    # 气泡里副行显示日文原文
-    "ocr_hold": 3.5,            # 译文浮住多久（秒）
-    "ocr_fade": 0.6,            # 淡出时长
-    "ocr_font": 17,             # 译文基础字号（逻辑像素，会按气泡宽度自适应缩）
-    "ocr_max_live": 12,         # 同时最多几块气泡
-    "ocr_label_strip": False,   # 默认不剔任何行：认到几个字就翻几个字
 }
 
 
@@ -464,10 +436,6 @@ def clamp_cfg(d: dict) -> dict:
     d["duck"] = max(0.0, min(1.0, float(d.get("duck", 0.0))))
     d["gain"] = max(0.1, min(3.0, float(d.get("gain", 1.0))))
     d["speed"] = max(0.6, min(1.6, float(d.get("speed", 1.0))))
-    d["hud_alpha"] = max(20, min(100, int(d.get("hud_alpha", 92))))
-    d["hud_scale"] = max(60, min(200, int(d.get("hud_scale", 100))))
-    d["danmaku_scale"] = max(60, min(200, int(d.get("danmaku_scale", 100))))
-    d["danmaku_alpha"] = max(40, min(100, int(d.get("danmaku_alpha", 100))))
     # 人设：预设卡只认白名单，自定义只留纯文本（超过 1200 字截断——模型吃不下也没意义）
     _card = str(d.get("card", "natural") or "natural").strip()
     d["card"] = _card if _card in ("natural", "teto", "polite") else "natural"
@@ -507,20 +475,11 @@ def clamp_cfg(d: dict) -> dict:
     d["tts_local_timeout"] = max(15.0, min(600.0, float(d.get("tts_local_timeout", 90.0) or 90.0)))
     d["tts_local_server"] = bool(d.get("tts_local_server", True))
     d["tts_local_port"] = max(1024, min(65535, int(d.get("tts_local_port", 9933) or 9933)))
-    _dkst = str(d.get("danmaku_style", "card") or "card").strip().lower()
-    d["danmaku_style"] = _dkst if _dkst in ("card", "plain", "bar", "neon") else "card"
-    d["danmaku_speed"] = max(2.5, min(20.0, float(d.get("danmaku_speed", 7.0) or 7.0)))
-    d["danmaku_lanes"] = max(2, min(6, int(d.get("danmaku_lanes", 4) or 4)))
-    d["danmaku_max"] = max(1, min(10, int(d.get("danmaku_max", 6) or 6)))
-    d["danmaku_top"] = max(0.0, min(0.5, float(d.get("danmaku_top", 0.12) or 0.0)))
     d["spk_th"] = max(0.40, min(0.98, float(d.get("spk_th", 0.72) or 0.72)))
     d["spk_max"] = max(2, min(24, int(d.get("spk_max", 12) or 12)))
     d["spk_secs"] = max(0.6, min(6.0, float(d.get("spk_secs", 2.0) or 2.0)))
     d["spk_tta"] = bool(d.get("spk_tta", True))
     d["spk_merge"] = max(0.0, min(0.98, float(d.get("spk_merge", 0.70) or 0.0)))
-    d["ball_on"] = bool(d.get("ball_on", True))
-    d["spkui_on"] = bool(d.get("spkui_on", True))
-    d["hud_rows"] = max(1, min(30, int(d.get("hud_rows", 8))))
     d["ocr_fps"] = max(1, min(12, int(d.get("ocr_fps", 6))))
     d["asr_spec_gap"] = max(0.4, min(8.0, float(d.get("asr_spec_gap", 1.5))))
     d["asr_spec_timeout"] = max(1.0, min(20.0, float(d.get("asr_spec_timeout", 6.0))))
