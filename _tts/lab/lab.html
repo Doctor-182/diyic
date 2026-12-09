@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>TTS 测试台</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 24px; background: #0f1115; color: #e6e8ee;
+         font: 14px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; }
+  h1 { font-size: 18px; margin: 0 0 16px; font-weight: 600; }
+  .wrap { max-width: 880px; margin: 0 auto; }
+  .card { background: #171a21; border: 1px solid #262b36; border-radius: 10px; padding: 16px; margin-bottom: 14px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .row > div { flex: 1 1 200px; }
+  label { display: block; font-size: 12px; color: #8b93a3; margin-bottom: 4px; }
+  select, textarea, input[type=text] { width: 100%; background: #0f1115; color: #e6e8ee;
+         border: 1px solid #303644; border-radius: 8px; padding: 8px 10px; font: inherit; }
+  textarea { min-height: 84px; resize: vertical; }
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab { padding: 8px 12px; border-radius: 8px; border: 1px solid #303644; background: #12151b;
+         cursor: pointer; font-size: 13px; color: #b9c0cd; }
+  .tab.on { border-color: #4f7cff; background: #1b2436; color: #e9eefc; }
+  button.go { padding: 10px 22px; border-radius: 8px; border: 0; background: #4f7cff; color: #fff;
+         font: inherit; font-weight: 600; cursor: pointer; }
+  button.go:disabled { opacity: .55; cursor: default; }
+  .stat { display: flex; gap: 18px; flex-wrap: wrap; font-size: 13px; color: #9aa3b2; }
+  .stat b { color: #e6e8ee; font-weight: 600; }
+  .hint { font-size: 12px; color: #7c8493; }
+  .hist { list-style: none; margin: 0; padding: 0; }
+  .hist li { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid #222732; font-size: 13px; }
+  .hist li:first-child { border-top: 0; }
+  .hist button { background: #222834; color: #cfd6e4; border: 1px solid #303644; border-radius: 6px;
+         padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+  .err { color: #ff8b8b; }
+  audio { width: 100%; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Qwen3-TTS 测试台 · <span class="hint">云端 t3 / 本地原版 / 特调版 / Piper</span></h1>
+
+  <div class="card">
+    <label>引擎</label>
+    <div class="tabs" id="tabs"></div>
+    <div class="hint" id="note" style="margin-top:8px"></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div>
+        <label>语言</label>
+        <select id="lang"></select>
+      </div>
+      <div>
+        <label>音色</label>
+        <select id="voice"></select>
+      </div>
+    </div>
+    <div class="row" id="instructRow" style="display:none">
+      <div>
+        <label>渲染指令（特调版内置音色用，可空）</label>
+        <input type="text" id="instruct" placeholder="例如：用温柔的语气说 / 充满活力的播报">
+      </div>
+    </div>
+    <label>文本</label>
+    <textarea id="text">今日はちょっと遅れるかもしれない。先に始めていて。</textarea>
+    <div class="row" style="margin-top:12px;align-items:center">
+      <div style="flex:0 0 auto"><button class="go" id="go">合成</button></div>
+      <div class="stat" id="stat"></div>
+    </div>
+    <audio id="player" controls></audio>
+  </div>
+
+  <div class="card">
+    <label>最近合成</label>
+    <ul class="hist" id="hist"></ul>
+  </div>
+</div>
+
+<script>
+var META = { engines: [], langs: [] };
+var engine = "cloud";
+
+function el(id) { return document.getElementById(id); }
+
+function fillLangs() {
+  el("lang").innerHTML = META.langs.map(function (l) {
+    return '<option value="' + l.id + '">' + l.name + "</option>";
+  }).join("");
+}
+
+function curEngine() {
+  for (var i = 0; i < META.engines.length; i++) {
+    if (META.engines[i].id === engine) { return META.engines[i]; }
+  }
+  return META.engines[0];
+}
+
+function fillVoices() {
+  var e = curEngine();
+  var vs = (e && e.voices) || [];
+  el("voice").innerHTML = vs.map(function (v) {
+    return '<option value="' + v.id + '">' + v.name + "</option>";
+  }).join("");
+  el("note").textContent = (e && e.note) || "";
+  el("instructRow").style.display = (e && e.kind === "fork") ? "" : "none";
+}
+
+function pickEngine(id) {
+  engine = id;
+  Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+    t.classList.toggle("on", t.dataset.id === id);
+  });
+  fillVoices();
+}
+
+function renderTabs() {
+  el("tabs").innerHTML = META.engines.map(function (e) {
+    return '<div class="tab' + (e.id === engine ? " on" : "") + '" data-id="' + e.id + '">' + e.name + "</div>";
+  }).join("");
+  Array.prototype.forEach.call(document.querySelectorAll(".tab"), function (t) {
+    t.onclick = function () { pickEngine(t.dataset.id); };
+  });
+}
+
+function fmt(v) { return (v === null || v === undefined) ? "-" : v; }
+
+var histItems = [];
+
+function addHist(d) {
+  histItems.unshift(d);
+  if (histItems.length > 8) { histItems.pop(); }
+  el("hist").innerHTML = histItems.map(function (h, i) {
+    return "<li><button data-i='" + i + "'>播放</button><span>" + h.engine + " · " +
+      h.chars + "字 · 首包 " + h.first_ms + "ms · 总 " + h.total_ms + "ms · " + h.audio_s + "s</span></li>";
+  }).join("");
+  Array.prototype.forEach.call(document.querySelectorAll(".hist button"), function (b) {
+    b.onclick = function () {
+      var h = histItems[+b.dataset.i];
+      el("player").src = h.url;
+      el("player").play();
+    };
+  });
+}
+
+function synth() {
+  var btn = el("go");
+  btn.disabled = true;
+  el("stat").innerHTML = '<span class="hint">合成中…</span>';
+  var body = {
+    engine: engine,
+    text: el("text").value,
+    lang: el("lang").value,
+    voice: el("voice").value,
+    instruct: el("instruct").value,
+    mode: (curEngine() && curEngine().kind === "fork" && el("voice").value && el("voice").value.indexOf("spk:") === 0) ? "custom" : "clone"
+  };
+  if (body.mode === "custom") { body.voice = body.voice.slice(4); }
+  fetch("/api/synth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      btn.disabled = false;
+      if (!d.ok) { el("stat").innerHTML = '<span class="err">' + d.err + "</span>"; return; }
+      el("stat").innerHTML = "<span>首包 <b>" + d.first_ms + "ms</b></span><span>总 <b>" + d.total_ms +
+        "ms</b></span><span>音频 <b>" + d.audio_s + "s</b></span><span>RTF <b>" + d.rtf + "</b></span>";
+      el("player").src = d.url + "?t=" + Date.now();
+      el("player").play();
+      addHist(d);
+    })
+    .catch(function (e) {
+      btn.disabled = false;
+      el("stat").innerHTML = '<span class="err">' + e + "</span>";
+    });
+}
+
+fetch("/api/meta").then(function (r) { return r.json(); }).then(function (m) {
+  META = m;
+  engine = (m.engines[0] || {}).id || "cloud";
+  fillLangs();
+  renderTabs();
+  fillVoices();
+  el("go").onclick = synth;
+});
+</script>
+</body>
+</html>

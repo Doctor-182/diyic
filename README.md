@@ -14,23 +14,33 @@
 ## 项目结构
 
 ```
-vrdub/            程序本体（一个包，一条进程起全部）
-  app.py          装配与生命周期：设备绑定、子进程、HTTP 服务、看门狗
-  chains.py       A/B 两条链的调度核心（分句、投机识别、排队、回声判定）
-  asr*.py         识别：本地 SenseVoice / 云端 qwen-audio / anime-whisper 备选
-  mt.py tts.py    翻译（流式子句）与合成（套餐 tts-plus，克隆音色 t3）
-  ocr*.py         C 链：GDI 截屏 → PP-OCRv4 双模型路由 → 原位气泡
-  hud.py danmaku.py   浮窗与弹幕（独立 Qt 进程，抓屏不可见）
-  paths.py cfg.py     路径策略与配置（用户目录 / 热改 / 迁移）
-  server.py bus.py    标准库 HTTP + SSE，单机只绑 127.0.0.1:8899
-  web/            控制台（纯静态，无构建步骤）
-scripts/          启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
-tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
-tools/dev/        一次性探针（调试记录，随时可删）
-tests/            真值表：回声判定、云端优先、语言闸、翻译质量
-models/           本地模型（权重不入库，放入方法与校验见 models/README.md）
-docs/             架构、协议、部署、UI、选型与路线图
+vrdub/               程序本体（一个包，一条进程起全部）
+  app.py             装配与生命周期：设备绑定、子进程、HTTP 服务、看门狗
+  server.py bus.py   标准库 HTTP + SSE，单机只绑 127.0.0.1:8899
+  cfg.py net.py      配置读写与白名单、借用式连接池
+  util.py paths.py   日志/重采样/语言判定、路径策略
+  metrics.py vram.py 延迟统计、显存探测
+  child.py           浮窗子进程的启动与 stdin 协议
+  pipeline/chains.py A/B/C 三条链的调度核心（分句、投机识别、排队、回声判定）
+  pipeline/persona.py 人设卡（只管口吻）
+  engines/asr/       识别：云端 qwen-audio-3.0-asr-flash / 本地 SenseVoice / anime-whisper / GGUF
+  engines/tts/       合成：cloud（套餐 tts-plus）/ local（llama-tts）/ piper / voices（克隆）
+  engines/ocr/       C 链：截屏 → PP-OCRv4 双模型路由 → 多模态兜底 → 原位气泡
+  engines/mt.py      翻译（qwen3.6-flash 流式子句）
+  engines/speaker.py 声纹（voxceleb）
+  audio/             io（WASAPI 采集播放）/ vad（断句）/ procloop（进程回环）/ probe_dev
+  ui/                hud / danmaku / overlay / ball / spkui / picker（独立 Qt 进程）
+  bridge/            osc（chatbox）/ hotkey（CapsLock 等）
+  web/               控制台（纯静态，无构建步骤）
+scripts/             启动/自检/评测/守护脚本（_env.bat 统一探测解释器）
+tools/               长期工具：延迟报表、模型检查、设备探针、打包、注入测试
+tests/               真值表：回声判定、云端优先、语言闸、翻译质量等 25 个脚本
+models/              本地模型（权重不入库，放入方法与校验见 models/README.md）
+docs/                架构、协议、断句、识别引擎、本地 TTS 方案、打包、交接文档
+_tts/                TTS 试验目录（测试台源码入库，venv 与导出权重不入库）
 ```
+
+接手本仓库前先读 [docs/交接文档.md](docs/交接文档.md)：目录职责、端口与接口、云端端点、上游仓库地址、模型路径、实测数字、已验证的环境行为都在里面。
 
 ---
 

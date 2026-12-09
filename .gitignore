@@ -54,3 +54,21 @@ vdub_voice_*/
 vrdub-spk-*/
 vrdub-tl-test-*/
 vrdub_relay_*/
+
+# ---- _tts 试验目录：只入库测试台源码，其余（venv、上游源码、导出权重、日志、探针）忽略 ----
+_tts/*
+!_tts/lab/
+!_tts/README.md
+_tts/lab/*.log
+_tts/lab/t_*.py
+_tts/lab/settings_lab.json
+
+# ---- pip 临时目录（装包时 cwd 落在仓库根会留下，形如 pip-unpack-xxxx）----
+pip-build-*/
+pip-build-tracker-*/
+pip-download-*/
+pip-ephem-wheel-cache-*/
+pip-install-*/
+pip-metadata-*/
+pip-modern-metadata-*/
+pip-unpack-*/
