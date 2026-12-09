@@ -125,7 +125,9 @@ CREATE_NO_WINDOW = childmod.CREATE_NO_WINDOW
 # 兼容老调用点（tools/dev 里的探针可能还引用它）
 _child_py = childmod.python
 
-
+# TODO：每个方法中的详细注释都写全一些，当我不会写 pyhon 代码
+# TODO：App 类内部使用的方法和属性，如果只在类内部使用，在最前面加上 “_” 进行区分
+# TODO：不要在注释中使用 “-” 符号
 class App:
     """后端总装配器：一个实例对应一个后端进程。
 
@@ -2595,7 +2597,7 @@ class App:
 
 _LOCK_FH = None
 
-
+# TODO：这个方法应该直接去除
 def _single_instance():
     """拿一把独占文件锁：拿不到 = 已经有一个 vrdub 在跑，本进程直接安静退出。
 
@@ -2620,41 +2622,46 @@ def _single_instance():
 
 def main():
     """
-    处理子进程入口、拿单实例锁、构造 `App`，然后进入常驻循环。
+    主程序入口
     """
-    # 第一件事：判断“我是不是被 App 拉起来的某个 Qt 子进程”。
-    # `run_if_child()` 只有在环境变量指定了子进程类型时才返回非 None。
-    rc_child = childmod.run_if_child()
+    # 这里整个程序的运行过程中，父进程会创建子进程，这些子进程是为了调用 Qt 界面的，而 Qt 界面的用处是方便拓展一些 Web 无法实现的桌面窗口（比如悬浮球等）
+    # - 父进程：提供 Web 服务和其他
+    # - 子进程：提供 Qt 窗口和其他 TODO：老实说我觉得不应该按照子进程来调用 Qt 界面的，这不符合前后短分离的思想，最好还是把所有 Qt 代码全部移除，把所有原有的 Qt 功能给转化到 work-vrc-diyic-frontend/shadcn-web 中，这样就不用写负责的父子进程了
 
-    # 如果是子进程，这里就是它的真正入口：跑完子进程逻辑后直接返回，不再启动 App。
+    # 而这里则需要使用 run_if_child() 判断当前执行代码的进程是不是被 App 拉起来的某个 Qt 子进程
+    # 如果是子进程，这里就是它的真正入口，跑完子进程逻辑后直接返回，不再启动 App
+    rc_child = childmod.run_if_child()
     if rc_child is not None:
         return rc_child
 
-    # 第二件事：普通后端默认要盯着“启动它的那个进程”。例如 run.ps1 被关掉时，
-    # 后端也应该退出，不能留下一个用户看不见的孤儿进程继续占着麦克风。
+    # 能走到这里说明这里是父进程
     if os.environ.get("VRDUB_PARENT_WATCH") == "1":
         childmod.watch_parent()  # 后台线程：父进程一退出，就结束当前进程
 
-    # 第三件事：拿独占锁，避免同时起两个后端；前端由开发者自己启动。
+    # 拿独占锁，避免同时起两个后端；前端由开发者自己启动，TODO：其实觉得没有必要拿独占锁，直接固定死用户必须在制定的端口进行启动，这样哪怕重复启动后端，操作系统也不会允许你绑定部署在相同的端口上的
     if not _single_instance():
         url = "http://127.0.0.1:%d/" % srvmod.PORT
-        print("已经有一个 vrdub API 在跑了：%s （日志 %s）" % (url, util.OUT))
+        print("已经有一个 vrdub API 在跑了：%s （日志 %s）" % (url, util.OUT)) # TODO：更改为使用 info 日志，使用 util.log()
         return 0
 
-    # 第四件事：构造 App 并进入常驻循环。构造阶段只建对象，不碰麦克风/窗口；
-    # 真正的启动全部在 `App.start()` 里，所以这里出错时还来得及打印原因。
+    # 构造 App 对象并进入常驻循环，构造阶段只建对象，不碰麦克风/窗口，真正的启动全部在 App.start() 里，所以这里出错时还来得及打印原因
     app = App()
     try:
         app.run_forever()
     except MemoryError:
         util.log("内存不够（MemoryError）→ 退出，请重新执行 python -m vrdub.app，或等待保活任务拉起", "err", "mem")
         return 9
+
     return 0
 
 if __name__ == "__main__":
     """
-    __name__ 是 Python 为每个模块自动设置的内置变量，用来表示模块当前的运行身份。
-    只有当前文件被直接运行、而不是被其他 Python 文件 import 时，才进入主程序函数
+    __name__ 是 Python 为每个模块自动设置的内置变量，用来表示模块当前的运行身份
+    只有当前文件被直接运行、而不是被其他 Python 文件 import 时，才能进入主程序函数
     这里不读取命令行参数，父进程和子进程都只按环境变量/配置文件决定行为
     """
+    # 调用 main() 之后，可以让 main() 返回退出码通过 sys.exit() 给转交操作系统或调用方
+    # - sys.exit(0)、sys.exit(None)：表示 main() 执行成功
+    # - sys.exit(1)、sys.exit(2) 等非 0：通常表示失败或不同错误类型，本质是抛出了异常 SystemExit
+    # 而shell、CI、父进程可以通过 $? 检查这个状态码，是 Python 官方和很多项目推荐的脚本入口模式
     sys.exit(main())

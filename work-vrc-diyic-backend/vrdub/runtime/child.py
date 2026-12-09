@@ -256,15 +256,21 @@ def _ensure_streams():
 
 def run_if_child() -> "int | None":
     """如果当前进程是父进程启动的 Qt 子进程，就接管它；否则返回 `None`。"""
-    name = os.environ.get(_CHILD_ENV, "")
+
+    # 父进程启动子进程时，会把子程序名写进环境变量 _CHILD_ENV，这里读不到就说明不是子进程，直接返回 None，调用方继续走父流程
+    name = os.environ.get(_CHILD_ENV, "") # 这里第二个参数是键不存在时返回的默认值
     if not name:
         return None
+
+    # 如果走到这里说明就是子进程了
     try:
         rest = json.loads(os.environ.get(_ARGS_ENV) or "[]")
         if not isinstance(rest, list):
             rest = []
     except Exception:
         rest = []
+
+
     _ensure_streams()
     watch_parent()
     # 子程序自己的 argparse 仍从 sys.argv 读参数（如 region_picker 的 --out）；
