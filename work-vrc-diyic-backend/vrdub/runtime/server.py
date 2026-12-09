@@ -19,6 +19,41 @@
 - SSE 不是一次性响应，而是保持连接不断写 `data: ...\\n\\n`；
 - HTTP/1.1 下若响应没有 `Content-Length`，就必须用 `Transfer-Encoding: chunked`
   明确分块，否则浏览器会认为响应非法并不断重连。
+
+给不熟悉 Python 的读者的阅读路线：
+
+1. 先看文件末尾的 `Server.start()` 和 `Server.stop()`：它们只负责“监听端口”和“关服务”；
+2. 再看 `H.do_GET()` 和 `H.do_POST()`：它们只是长长的 `if path == ...` 路由表，
+   每个分支实际只做两件事——从 `App` 拿数据，或者把请求体交给 `App.api_*`；
+3. 然后看 `_json()`、`_raw()`、`_body()`：分别负责“发 JSON”“发二进制”“收 JSON”；
+4. 最后看 `_sse()`、`_chunk()`、`_ev()`：它们维持一条不会结束的 HTTP 连接。
+
+一次 `POST /api/mic` 的完整调用链（其他接口同理）：
+
+```text
+浏览器 fetch("/api/mic", {body: {"on": true}})
+  → H.do_POST()
+  → self._body() 解析 JSON
+  → self.app.api_mic(body)
+  → App.set_mic(True)
+  → 写配置 + 更新总线 + 通知 HUD + 广播 st 事件
+  → H._json(...) 把结果写回浏览器
+```
+
+阅读时可以只盯住这条链：`H.do_*` 永远只做“解析参数 → 调 App → 发响应”，
+真正的业务都在 `App.api_*` 和更下层的 `pipeline/`、`asr/`、`tts/`、`vision/` 里。
+
+本文件反复出现的 Python 写法：
+
+- `class H(BaseHTTPRequestHandler):`：定义一个类，并继承 Python 标准库的请求处理器；
+- `self`：指向“当前这次请求”的处理器对象，和 Java/C++ 的 `this` 类似；
+- `def do_GET(self):`：父类规定的方法名；只要覆盖它，服务器收到 GET 就会调用这里；
+- `self.path`、`self.headers`、`self.wfile`：分别代表请求路径、请求头、写响应用的字节流；
+- `json.dumps(...).encode("utf-8")`：先把 Python 对象变成字符串，再变成 UTF-8 字节；
+- `with open(路径, "rb") as fh:`：打开文件，缩进块结束后自动关闭，不用手写 `close()`；
+- `try/except Exception:`：捕获异常，防止一个坏请求把整个服务线程打挂；
+- `threading.Thread(..., daemon=True)`：后台线程；主进程退出时不必等它；
+- `bytes` 前面的 `b"..."`：字节串，不是普通文本；网络发送必须用字节。
 """
 from __future__ import annotations
 
@@ -119,12 +154,16 @@ class H(BaseHTTPRequestHandler):
         try:
             # ---- 状态/设备/指标/健康检查 ----
             if path == "/api/state":
+                # 首屏快照：前端一次拿到配置、设备、指标、窗口、日志、ASR 状态。
                 return self._json(self.app.state())
             if path == "/api/devices":
+                # 单独的设备列表；state 里也有，但设备面板可以只刷新这一项。
                 return self._json({"ok": True, "devices": self.app.devices()})
             if path == "/api/metrics":
+                # 三条链的延迟汇总 + 最近 50 条字幕，供“数据概览”页使用。
                 return self.app.api_metrics(self._json)
             if path == "/api/health":
+                # 健康检查：启动器/浏览器用它判断“后端还活着吗”。
                 h = {"ok": True, "ts": time.time(), "sse": int(getattr(self.app, "sse_n", 0)),
                      "ver": version.short(), "ver_full": version.full(), "pid": os.getpid()}
                 try:
@@ -135,27 +174,36 @@ class H(BaseHTTPRequestHandler):
                     pass
                 return self._json(h)
             if path == "/api/env":
+                # 只返回密钥是否存在、后 6 位、端点；绝不回显完整 Key。
                 return self._json(self.app.api_env({}))
             if path == "/api/voice_clone":
+                # 克隆任务的进度轮询；真正耗时的工作在后台线程里。
                 return self._json(self.app.api_voice_job({}))
             if path == "/api/tts_local":
+                # 本地 TTS 的自检状态；POST 才做装载/试听。
                 return self._json(self.app.api_tts_local({}))
             if path == "/api/spk":
+                # 分人名单；POST 才改名/忘记/重置。
                 return self._json(self.app.api_spk({}))
             if path == "/api/win":
+                # 悬浮球/说话人小窗口的开关和 PID。
                 return self._json(self.app.api_win({}))
             if path == "/api/stacks":
+                # 排障接口：把所有线程的调用栈写到 logs/stacks.txt。
                 return self._json(self.app.api_stacks({}))
             # ---- SSE：浏览器 EventSource 长连接，不能按普通 JSON 返回 ----
             if path == "/api/events":
+                # 注意：这里没有 return 普通 JSON，连接会一直保持到客户端断开。
                 return self._sse()
             # ---- 只读图片：最近一次 OCR 裁剪图、浮窗自截图 ----
             if path.startswith("/api/ocr/crop") and self.app.last_crop:
+                # OCR 框选后的裁剪图；路径来自 App.last_crop，不接受任意文件路径。
                 fp = self.app.last_crop
                 if os.path.exists(fp):
                     with open(fp, "rb") as fh:
                         return self._raw(fh.read(), "image/png")
             if path.startswith("/shot/"):                 # 浮窗自截图
+                # 只允许读 OUT 目录下的截图，文件名来自 HUD 自己上报的 /shot/xxx。
                 fp = os.path.join(OUT, path[len("/shot/"):])
                 if os.path.exists(fp):
                     with open(fp, "rb") as fh:
@@ -179,44 +227,64 @@ class H(BaseHTTPRequestHandler):
         body = self._body()
         try:
             if path == "/api/cfg":
+                # 改配置的总入口；App.api_cfg 负责过滤非法键、落盘、热更新。
                 return self._json(self.app.api_cfg(body))
             if path == "/api/env":
+                # 写密钥到本机 .env.local，并立刻用一次最小请求验活。
                 return self._json(self.app.api_env(body))
             if path == "/api/tts_test":
+                # 云端 TTS 试听：合成完默认从监听设备播放，不写配置文件。
                 return self._json(self.app.api_tts_test(body))
             if path == "/api/tts_local":
+                # 本地 TTS 的 set / server_start / server_stop / preview 四个动作。
                 return self._json(self.app.api_tts_local(body))
             if path == "/api/voice_sample":
+                # 录一段克隆样本，或重放上一次样本。
                 return self._json(self.app.api_voice_sample(body))
             if path == "/api/voice_clone":
+                # 启动克隆任务；立即返回 job，不等云端部署完成。
                 return self._json(self.app.api_voice_clone(body))
             if path == "/api/voice_use":
+                # 切换当前音色；只接受列表里存在的 id。
                 return self._json(self.app.api_voice_use(body))
             if path == "/api/voice_del":
+                # 删除自定义音色；云端删除失败也不阻止本地移除。
                 return self._json(self.app.api_voice_del(body))
             if path == "/api/dk_preview":
+                # 弹幕/浮窗的假数据试放；不合成、不出声、不花钱。
                 return self._json(self.app.api_dk_preview(body))
             if path == "/api/spk":
+                # 分人名单的写操作：改名、忘记某编号、整体重置。
                 return self._json(self.app.api_spk(body))
             if path == "/api/inject":
+                # 闭环自测：从文字直接走“翻译→合成→播放”，跳过 ASR。
                 return self._json(self.app.api_inject(body))
             if path == "/api/text_send":
+                # 悬浮球手打一句话：可按勾选决定是否合成、是否发 VRChat 聊天框。
                 return self._json(self.app.api_text_send(body))
             if path == "/api/win":
+                # 起停悬浮球/说话人窗口；具体由 App.ui_start/ui_stop 执行。
                 return self._json(self.app.api_win(body))
             if path == "/api/mic":
+                # 开麦/闭麦；body 不带 on 时表示“切换当前状态”。
                 return self._json(self.app.api_mic(body))
             if path == "/api/chains":
+                # 五个链总闸：out_on、in_on、ocr_on、asr_on、mt_on。
                 return self._json(self.app.api_chains(body))
             if path == "/api/ocr/region":
+                # 保存 OCR 框选区域，并立即截一张裁剪图给前端预览。
                 return self._json(self.app.api_ocr_region(body))
             if path == "/api/ocr/test":
+                # C 链完整自检：抓屏→识别→翻译，返回耗时和样例。
                 return self._json(self.app.api_ocr_test(body))
             if path == "/api/ocr/once":
+                # 单帧识别；快捷键 F6 和控制台按钮都走这里。
                 return self._json(self.app.api_ocr_once(body))
             if path == "/api/region/pick":
+                # 拉起全屏选区器，用户拖框并确认后写回 ocr_region。
                 return self._json(self.app.api_region_pick(body))
             if path == "/api/clear":
+                # 只清空事件总线里的字幕历史，不停链路。
                 self.app.bus.clear()
                 return self._json({"ok": True})
             if path == "/api/clientlog":
@@ -227,6 +295,7 @@ class H(BaseHTTPRequestHandler):
                 util.log(f"[web] {msg} {extra}", "warn", "web")
                 return self._json({"ok": True})
             if path == "/api/hud":
+                # 浮窗参数和截图；参数最终仍走 App.api_cfg 的同一套热更新。
                 return self._json(self.app.api_hud(body))
             if path == "/api/quit":
                 # 退出不能在请求线程里同步做：先返回响应，再让后台线程收尾，

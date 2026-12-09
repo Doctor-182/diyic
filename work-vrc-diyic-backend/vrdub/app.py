@@ -51,6 +51,28 @@ $env:PYTHONUNBUFFERED = "1"
 代码按 `# ==== 分区名` 切开，从上到下依次是：
 启动、音频、周期任务、小窗口、浮窗、状态、密钥、改配置、麦克风/链、
 音色/试听、`OCR`、退出。排障时先搜分区名，再找对应方法即可。
+
+零基础读法（不要从第 1 行顺着读到第 2600 多行）：
+
+1. 先看文件末尾 `main()`：它只做“判断是不是子进程 → 拿单实例锁 → 构造 App →
+   进入 run_forever()”四件事；
+2. 再看 `App.__init__()`：它只创建对象，不打开麦克风、不弹窗；
+3. 然后看 `App.start()`：这是唯一按顺序启动全部功能的地方；
+4. 之后按兴趣看分区：音频、窗口、HTTP 的 `api_*`、配置热更新、OCR、退出；
+5. 遇到 `self.xxx` 就把它当成“这个 App 对象身上的一个属性或方法”。
+
+本文件最常出现的 Python 语法（看懂这些就够读大半）：
+
+- `def method(self, x=0):`：定义实例方法；`self` 是当前对象，`x=0` 是默认参数；
+- `self.cfg.get("key", 默认值)`：从字典/配置里取值；键不存在时返回默认值，不报错；
+- `value or 默认值`：左边为 `None`/空字符串/`0` 时取右边，常用于兼容旧配置；
+- `[x for x in 列表 if 条件]`：列表推导式，把筛完的元素组成新列表；
+- `try: ... except Exception as e: ...`：捕获异常；本项目用它做“这一路坏了不拖垮全局”；
+- `with 锁:` / `with open(...) as fh:`：进入缩进块时加锁/开文件，离开时自动释放/关闭；
+- `threading.Thread(target=函数, daemon=True).start()`：开后台线程；`daemon` 表示主进程退出时不等它；
+- `subprocess.Popen(...)`：启动 Qt 子进程；`stdin=PIPE` 让后端能往子进程写 JSON 行；
+- `f"{变量}"` / `"%s" % 值`：两种字符串拼接写法，项目里两种都有；
+- `if __name__ == "__main__":`：只有“直接运行本文件”时才为真，被 import 时不执行。
 """
 from __future__ import annotations
 
@@ -231,6 +253,7 @@ class App:
             util.log("已从程序目录搬到用户目录：" + "、".join(moved), "info", "boot")
         if rot:
             util.log("日志轮转：" + "、".join(rot), "info", "boot")
+        # ---- 1. 配置、人设、自检：这些都不依赖音频/网络，先做 ----
         pc = personamod.set_custom(str(self.cfg.get("persona_custom") or ""))
         util.log(f"人设卡：{self.cfg.get('card')} · 自定义口吻 "
                  f"{'空' if not pc else str(len(pc)) + ' 字'}", "info", "boot")
@@ -243,8 +266,10 @@ class App:
         self._warm_gguf()                   # 选了 GGUF 档就后台先载入，别等第一句话
         if self.synth.engine() == "local":
             self._warm_tts()                # 本地合成：载入一次就常驻（否则每句白付 4.6 s）
+        # ---- 2. 两条主链：A=我说→日语，B=对方说→中文字幕 ----
         self.chain_a.start()
         self.chain_b.start()
+        # ---- 3. 聊天框、播放、麦克风、进程回环：都是“可选外设”，失败只降级 ----
         if self.cfg.get("chatbox_on", True):
             self.osc.start()
             util.log(f"chatbox 输出开：OSC {self.cfg.get('osc_host')}:{self.cfg.get('osc_port')}"
@@ -253,6 +278,7 @@ class App:
         self.start_mic()
         self.start_loop()
 
+        # ---- 4. HTTP 服务先于窗口启动：窗口一起来就会轮询 /api/state ----
         # HTTP 服务必须在窗口之前起：悬浮球/说话人窗口启动后就会来轮询。
         self.server = srvmod.Server(self)
         port = self.server.start()
@@ -270,6 +296,7 @@ class App:
         if self.cfg.get("spkui_on", True):
             self.ui_start("spkui")
 
+        # ---- 5. 后台维护线程：事件分发、子进程保活、内存看门狗 ----
         # 这三个循环分别负责：事件分发、子进程保活、断线重连、内存看门狗。
         threading.Thread(target=self._fanout, name="fanout", daemon=True).start()
         threading.Thread(target=self._tick, name="tick", daemon=True).start()
@@ -855,15 +882,19 @@ class App:
         """低频维护循环：每 2 秒看进程回环，每 5 秒给窗口发 ping 并做保活。"""
         last_ping = 0.0
         last_proc = 0.0
+        # `while not self._stop.is_set()`：只要退出事件还没被设置，就一直循环。
+        # 所有后台线程都用这个 Event 作为“该收工了”的统一信号。
         while not self._stop.is_set():
             now = time.time()
             if now - last_proc > 2.0:
+                # 每 2 秒检查一次“进程回环”是不是还活着；VRChat 重开/崩溃时靠它自愈。
                 last_proc = now
                 try:
                     self._proc_watch()
                 except Exception as e:                  # noqa: BLE001
                     util.log(f"进程回环守护出错：{e!r}", "warn", "audio")
             if now - last_ping > 5.0:
+                # 每 5 秒做一轮：给三个推模式窗口发 ping，顺便把死掉的子进程拉起来。
                 last_ping = now
                 self.hud_send({"op": "ping"})
                 try:                                        # 精修模型空闲就还显存给 VRChat
@@ -1215,15 +1246,19 @@ class App:
 
     def _fanout(self):
         """总线上所有的段/麦克风/清屏事件 → 浮窗与弹幕（同一套 stdin 协议）。"""
+        # `subscribe` 返回 (订阅号, 队列)；一个后台线程只订一次，退出时再退订。
+        # 这里不直接读麦克风，只做“总线 → 子进程 stdin”的搬运，所以很轻。
         sid, q = self.bus.sub()
         try:
             while not self._stop.is_set():
                 try:
                     ev = q.get(timeout=0.5)
                 except Exception:
+                    # 队列 0.5 秒没消息就超时；继续转循环，顺便检查退出标志。
                     continue
                 k = ev.get("k")
                 if k == "seg":
+                    # 一条字幕段：先给 HUD，再给弹幕；两边事件格式一致。
                     seg = ev.get("seg") or {}
                     lab = seg.get("spk_name") or (str(seg.get("spk")) if seg.get("spk") else "")
                     if lab and seg.get("dst"):
@@ -1237,11 +1272,14 @@ class App:
                         seg["src"] = ""          # 只要译文：副行原文关掉
                     self.danmaku_send({"op": "seg", "seg": seg})
                 elif k == "mic":
+                    # 闭麦/开麦只影响 HUD 的麦克风图标，不影响已经排队的字幕。
                     self.hud_send({"op": "mic", "on": bool(ev.get("on", True))})
                 elif k == "clear":
+                    # 清屏是广播：HUD 和弹幕都要把当前显示清空。
                     self.hud_send({"op": "clear"})
                     self.danmaku_send({"op": "clear"})
         finally:
+            # `finally` 保证线程因异常退出时也会退订，避免总线里留下死队列。
             self.bus.unsub(sid)
 
     # ================================================================ 状态
@@ -1351,6 +1389,8 @@ class App:
 
     def state(self):
         """汇总控制台首屏需要的全部状态（配置、设备、指标、窗口、日志、ASR）。"""
+        # `t0` 用列表而不是普通浮点数：内层 `lap()` 要修改它，列表可变，闭包才能
+        # 把“上一次打点时间”带回外层；这是 Python 闭包里常见的写法。
         t0 = [time.time()]
 
         def lap(name):
@@ -1363,6 +1403,7 @@ class App:
                 util.log("state 慢：%s 花了 %.0f ms" % (name, dt), "warn", "srv")
 
         c = cfgmod.clamp_cfg(self.cfg.all())
+        # 下面按“便宜 → 昂贵”取数据；每一段都打点，方便知道首屏为什么慢。
         segs = self.bus.segs
         devs = self.devices()
         lap("cfg+devices")
@@ -2529,10 +2570,13 @@ class App:
             while True:
                 line = ""
                 try:
+                    # 从标准输入读一行命令；打包成 exe / 被保活脚本拉起时通常没有 TTY，
+                    # `readline()` 会立刻返回空串，于是走下面的 sleep 继续等。
                     line = sys.stdin.readline()
                 except Exception:
                     line = ""
                 if not line:
+                    # 空输入不等于退出；只休眠 0.5 秒，避免空转把 CPU 打满。
                     time.sleep(0.5)
                     continue
                 cmd = line.strip().lower()
@@ -2560,11 +2604,14 @@ def _single_instance():
     """
     global _LOCK_FH
     try:
+        # Windows 自带的 `msvcrt.locking` 能对文件加“非阻塞独占锁”：
+        # 第一个进程拿到锁；第二个进程立刻失败，于是知道“已经有一个后端了”。
         import msvcrt
         fp = os.path.join(util.OUT, "vrdub.lock")
         fh = open(fp, "a+")
         fh.seek(0)
         msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        # 把文件对象保存在全局变量里：一旦局部变量被垃圾回收，文件关闭，锁就没了。
         _LOCK_FH = fh
         return True
     except Exception:                       # noqa: BLE001
@@ -2575,24 +2622,27 @@ def main():
     """
     处理子进程入口、拿单实例锁、构造 `App`，然后进入常驻循环。
     """
-    # 获取当前进程的返回码，如果是子进程则直接返回给父进程，父进程再决定是否退出
+    # 第一件事：判断“我是不是被 App 拉起来的某个 Qt 子进程”。
+    # `run_if_child()` 只有在环境变量指定了子进程类型时才返回非 None。
     rc_child = childmod.run_if_child()
 
-    # 如果是子进程，则直接返回子进程的返回码，父进程会根据返回码决定是否退出
+    # 如果是子进程，这里就是它的真正入口：跑完子进程逻辑后直接返回，不再启动 App。
     if rc_child is not None:
         return rc_child
-    
-    # 如果是父进程，则继续执行后续逻辑，这里如果 VRDUB_PARENT_WATCH 环境变量如果为 1 代表父进程需要监控子进程的状态，如果子进程退出，则父进程也会退出
-    if os.environ.get("VRDUB_PARENT_WATCH") == "1":
-        childmod.watch_parent() # 监控父进程状态，如果父进程退出，则子进程也会退出
 
-    # 拿独占锁，避免同时起两个后端；前端由开发者自己启动
+    # 第二件事：普通后端默认要盯着“启动它的那个进程”。例如 run.ps1 被关掉时，
+    # 后端也应该退出，不能留下一个用户看不见的孤儿进程继续占着麦克风。
+    if os.environ.get("VRDUB_PARENT_WATCH") == "1":
+        childmod.watch_parent()  # 后台线程：父进程一退出，就结束当前进程
+
+    # 第三件事：拿独占锁，避免同时起两个后端；前端由开发者自己启动。
     if not _single_instance():
         url = "http://127.0.0.1:%d/" % srvmod.PORT
         print("已经有一个 vrdub API 在跑了：%s （日志 %s）" % (url, util.OUT))
         return 0
 
-    # 进入主循环
+    # 第四件事：构造 App 并进入常驻循环。构造阶段只建对象，不碰麦克风/窗口；
+    # 真正的启动全部在 `App.start()` 里，所以这里出错时还来得及打印原因。
     app = App()
     try:
         app.run_forever()
