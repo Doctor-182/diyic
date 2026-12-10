@@ -61,6 +61,7 @@ export function initSettings(store) {
   function render() {
     const tab = TABS.find((t) => t.id === active) || TABS[0];
     for (const b of tabsEl.querySelectorAll(".tab")) b.classList.toggle("on", b.dataset.tab === active);
+    pane.className = "pane on";          // 必须：CSS 里 .pane 默认 display:none，要 .on 才可见
     pane.innerHTML = tab.rows.map(rowHtml).join("");
     devSig = "";
     buildCustom();
