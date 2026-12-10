@@ -1,7 +1,7 @@
 /* 运行层（批次 4 架构重做）：订阅 store，纯就地更新；字幕/电平/连接全从 store 读（单一真相源）。
    C 链按约定不做。 */
 import { api } from "../api.js";
-import { $, setTx, clamp } from "../util.js";
+import { $, setTx, clamp, pad2, esc } from "../util.js";
 
 const LANG = { zh: "中文", ja: "日语", en: "英语", ko: "韩语", auto: "自动" };
 const SRC_A = ["zh", "auto", "en", "ja", "ko"];
@@ -30,6 +30,11 @@ export function initRun(store) {
   $("#outOn").addEventListener("change", (e) => api.chains({ out_on: e.target.checked }));
   $("#inOn").addEventListener("change", (e) => api.chains({ in_on: e.target.checked }));
   $("#btnMic").addEventListener("click", () => api.mic(!store.get().cfg.mic_on));
+
+  // 首屏识别阈值（mic_db）：拖动显示、松手写回
+  const micGate = $("#micGate");
+  micGate.addEventListener("input", () => setTx($("#micGateVal"), Number(micGate.value).toFixed(1) + " dB"));
+  micGate.addEventListener("change", () => api.cfg({ mic_db: Number(micGate.value) }));
   $("#btnMaster").addEventListener("click", () => {
     const c = store.get().cfg || {};
     const anyOn = c.out_on || c.in_on;
@@ -53,6 +58,34 @@ export function initRun(store) {
     if (seg.e2e_ms) bits.push(Math.round(seg.e2e_ms) + "ms");
     if (seg.engine) bits.push(seg.engine);
     setTx(meta, bits.join(" · "));
+  }
+
+  // 事件流：只在有意义的变更时重建（避免 10Hz 电平更新导致滚动跳）
+  let feedSig = "";
+  function segTime(seg) {
+    const ts = Number(seg.ts || 0);
+    if (!ts) return "";
+    const d = new Date(ts > 1e11 ? ts : ts * 1000);   // 后端推毫秒
+    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
+  }
+  function rowOf(seg) {
+    const lat = seg.e2e_ms ? Math.round(seg.e2e_ms) + "ms" : (seg.mt_ms ? "mt " + Math.round(seg.mt_ms) + "ms" : "");
+    const cls = seg.state === "drop" ? " drop" : (seg.state === "err" ? " err" : "");
+    return `<div class="fr${cls}"><span class="t">${segTime(seg)}</span>`
+      + `<span class="c ${esc(seg.chain || "")}">${esc(seg.chain || "")}</span>`
+      + `<span class="s">${esc(seg.src || "")}</span>`
+      + (seg.dst ? `<span class="d">→ ${esc(seg.dst)}</span>` : "")
+      + `<span class="m">${esc(seg.state || "")} ${lat}</span></div>`;
+  }
+  function renderFeed(feed) {
+    const rows = $("#feedRows");
+    if (!rows) return;
+    const last = feed[feed.length - 1];
+    const sig = feed.length + "|" + (last ? (last.id || "") + (last.dst || "") + (last.state || "") : "");
+    if (sig === feedSig) return;
+    feedSig = sig;
+    rows.innerHTML = feed.map(rowOf).join("");
+    rows.scrollTop = rows.scrollHeight;
   }
 
   function update(s) {
@@ -98,6 +131,13 @@ export function initRun(store) {
     // 字幕
     renderSub("A", (s.segs || {}).A);
     renderSub("B", (s.segs || {}).B);
+
+    // 识别阈值
+    if (document.activeElement !== micGate && c.mic_db != null) micGate.value = String(c.mic_db);
+    setTx($("#micGateVal"), (c.mic_db != null ? Number(c.mic_db).toFixed(1) : "–") + " dB");
+
+    // 事件流
+    renderFeed(s.feed || []);
   }
 
   store.subscribe(update);

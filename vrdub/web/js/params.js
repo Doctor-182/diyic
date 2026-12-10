@@ -100,6 +100,9 @@ export const TABS = [
     { t: "select", k: "danmaku_style", label: "样式", options: STYLES },
     ...P(PARAMS.dk),
     { t: "check", k: "danmaku_src", label: "副行显示原文" },
+    { t: "title", text: "桌面窗口" },
+    { t: "check", k: "ball_on", label: "悬浮球" },
+    { t: "check", k: "spkui_on", label: "说话人窗口" },
   ] },
   { id: "spk", label: "分人", rows: [
     { t: "check", k: "spk_on", label: "说话人分离（只 B 链）" },

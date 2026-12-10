@@ -47,6 +47,7 @@
         <select id="dstLang" title="对方听到什么语言"></select>
       </div>
       <div class="meter"><span>麦克风</span><div class="bar"><i id="fillMic"></i></div><b id="dbMic">–</b></div>
+      <div class="thresh"><label>识别阈值</label><input type="range" id="micGate" min="-70" max="-10" step="0.5"><b id="micGateVal">–</b></div>
       <div class="sub empty" id="subA"><div class="src"></div><div class="dst">对着麦克风说话…</div><div class="meta"></div></div>
     </section>
 
@@ -66,6 +67,11 @@
       <div class="sub empty" id="subB"><div class="src"></div><div class="dst">等对方说话…</div><div class="meta"></div></div>
     </section>
   </main>
+
+  <section class="feed" id="feed">
+    <div class="feedHead"><span>事件流</span><span class="hint" id="feedHint">识别内容与延迟</span></div>
+    <div class="feedRows" id="feedRows"></div>
+  </section>
 </div>
 
 <div class="mask" id="mask"></div>

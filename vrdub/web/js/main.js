@@ -12,6 +12,7 @@ const store = createStore({
   cfg: {}, devices: { input: [], output: [], loop: [] }, voices: [],
   metrics: {}, asr: {}, mic: {}, env: {},
   segs: { A: null, B: null },          // 每条链最新段（字幕）
+  feed: [],                            // 事件流：最近识别段（内容+延迟）
   levels: { mic: -90, loop: -90 },     // 电平
   logs: [],
 });
@@ -34,6 +35,7 @@ async function pullState() {
     cfg: s.cfg || {}, devices: s.devices || { input: [], output: [], loop: [] },
     voices: s.voices || [], metrics: s.metrics || {}, asr: s.asr || {}, mic: s.mic || {},
     segs: pickLatest(s.last), logs: (s.logs || []).slice(-200),
+    feed: (s.last || []).slice(-200),
     ver: s.ver, pid: s.pid, uptime_s: s.uptime_s, conn: "on",
   });
 }
@@ -46,7 +48,13 @@ function onEvent(ev) {
       break;
     case "seg":
       if (ev.seg && (ev.seg.chain === "A" || ev.seg.chain === "B")) {
-        store.set((s) => ({ ...s, segs: { ...s.segs, [ev.seg.chain]: ev.seg } }));
+        store.set((s) => {
+          const feed = s.feed.slice();
+          const i = feed.findIndex((x) => x.id === ev.seg.id);
+          if (i >= 0) feed[i] = ev.seg; else feed.push(ev.seg);
+          if (feed.length > 200) feed.splice(0, feed.length - 200);
+          return { ...s, feed, segs: { ...s.segs, [ev.seg.chain]: ev.seg } };
+        });
       }
       break;
     case "st":

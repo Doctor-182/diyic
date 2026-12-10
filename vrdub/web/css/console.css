@@ -94,6 +94,29 @@ button:hover { border-color: var(--a); }
 .sub.empty .dst { color: var(--dim); font-weight: 400; }
 .sub .meta { color: var(--dim); font-size: 11px; }
 
+/* 识别阈值（首屏可调） */
+.thresh { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.thresh input[type=range] { flex: 1; }
+.thresh b { color: var(--text); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
+
+/* 事件流（首屏下方，替掉空白） */
+#app { min-height: 100vh; }
+.feed { flex: 1; display: flex; flex-direction: column; min-height: 0;
+  border-top: 1px solid var(--line); padding: 0 16px 12px; }
+.feedHead { display: flex; align-items: center; gap: 10px; padding: 8px 0;
+  color: var(--muted); font-size: 12px; }
+.feedHead .hint { color: var(--dim); }
+.feedRows { flex: 1; overflow: auto; font: 12px/1.75 ui-monospace, Consolas, monospace; }
+.fr { display: flex; gap: 8px; white-space: nowrap; }
+.fr .t { color: var(--dim); }
+.fr .c { font-weight: 600; }
+.fr .c.A { color: var(--a); } .fr .c.B { color: var(--b); }
+.fr .s { color: var(--muted); }
+.fr .d { color: var(--text); }
+.fr .m { color: var(--dim); }
+.fr.drop .d { color: var(--warn); }
+.fr.err .d { color: var(--err); }
+
 /* ---------- 设置抽屉 ---------- */
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 92vw);
   background: var(--panel); border-left: 1px solid var(--line); z-index: 20;
