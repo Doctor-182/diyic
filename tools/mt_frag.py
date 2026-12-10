@@ -1,5 +1,5 @@
-import sys
-sys.path.insert(0,"D:/vrc无言势")
+import sys, os
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vrdub import cfg as cm
 import vrdub.engines.mt as mt
 from vrdub import net

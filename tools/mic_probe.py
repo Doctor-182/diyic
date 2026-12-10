@@ -1,5 +1,5 @@
-import json, sys, time, threading, urllib.request
-sys.path.insert(0,"D:/vrc无言势")
+import json, sys, os, time, threading, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
 import vrdub.audio.io.io as audio
 def get(p):

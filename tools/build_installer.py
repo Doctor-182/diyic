@@ -28,7 +28,6 @@ CANDIDATES = [
     os.path.expandvars(r"%ProgramFiles(x86)%\Inno Setup 6\ISCC.exe"),
     os.path.expandvars(r"%ProgramFiles%\Inno Setup 6\ISCC.exe"),
     os.path.expandvars(r"%LOCALAPPDATA%\Programs\Inno Setup 6\ISCC.exe"),
-    r"D:\tools\InnoSetup\ISCC.exe",   # 本机的便携安装（换机器一般用不到这行）
 ]
 ISS = os.path.join(ROOT, "packaging", "vrdub.iss")
 OUTDIR = os.path.join(ROOT, "dist", "installer")

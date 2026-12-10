@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """OSC chatbox 自测：本机 UDP 端口收包，检查编码、限速、截断。"""
-import socket, sys, time
-sys.path.insert(0, "D:/vrc无言势")
+import socket, sys, os, time
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from vrdub import cfg as cfgmod
 import vrdub.bridge.osc as oscmod
 
