@@ -182,6 +182,9 @@ class StreamChain:
         self._t0 = {}              # seg id → 开口时间戳
         self._fa = {}              # seg id → 第一声译文/音频落地的绝对时间
         self._pend = {}            # seg id → 还没播完的片段数（全播完才算 done）
+        # 取消代际：每次 cancel_all() 自增。识别/翻译/合成线程只在段状态里的
+        # epoch 仍等于当前值时允许继续入队，避免“停止”之后又把尾巴补播出去。
+        self._epoch = 0
         self._refine_slots = threading.Semaphore(2)
         self.osc = None            # chatbox 发送器（只有 A 链挂）
         self.tts_busy = False
@@ -271,6 +274,8 @@ class StreamChain:
         排队等翻译的句子、已经排进播放器的音频，都不会自己消失 —— 观感就是
         「关掉了还在动、还在响」。未完成的段统一留 drop 记录，事后能查到原因。
         """
+        # 先递增代际，再清队列：已经在 ASR/MT 里跑的收尾逻辑看到旧 epoch 会自行退出。
+        self._epoch += 1
         n = 0
         try:
             while True:
@@ -324,11 +329,15 @@ class StreamChain:
 
     def _loop(self):
         while self._run:
+            epoch = self._epoch
             try:
                 item = self._in_q.get(timeout=0.2)
             except queue.Empty:
                 continue
             if item is None:
+                continue
+            # 等待期间用户按了“停止”：这个 item 属于旧代际，直接丢弃。
+            if self._epoch != epoch:
                 continue
             kind, ev = item
             off = self._link_off()
@@ -355,6 +364,7 @@ class StreamChain:
             # （这里曾经误用 sub_lang="zh"，一旦开启同语言直通，B 链就整条不翻译了）
             sl, dl = self.cfg.get("in_lang", "auto"), self.cfg.get("sub_lang", "zh")
         self.seg = {"committed": "", "last_text": "", "bus": None, "ctx": self.ctx, "dst_acc": "",
+                    "epoch": self._epoch,
                     "src_lang": sl, "dst_lang": dl, "t0": ev["t0"],
                     "t1": ev.get("t1") or time.time(), "dur": ev.get("dur") or 0.0,
                     "lvl": float(ev.get("lvl", -99.0)),
@@ -379,6 +389,10 @@ class StreamChain:
             self._t1[st["bus"]["id"]] = st["t1"]
             self._t0[st["bus"]["id"]] = st["t0"]
         return st["bus"]
+
+    def _stale(self, st) -> bool:
+        """这个段是否已经被“停止链路”作废。"""
+        return int((st or {}).get("epoch", -1)) != self._epoch
 
     # ------------------------------------------------------------------ 部分结果
     def _on_partial(self, ev):
@@ -459,6 +473,8 @@ class StreamChain:
     def _on_final(self, ev):
         audio = ev["audio"]
         st = self._cur(ev)
+        if st is not None and self._stale(st):
+            return
         lang = st["src_lang"]
         bseg = self._ensure_seg(st)
         text = ""
@@ -504,6 +520,8 @@ class StreamChain:
                          "info", self.name)
                 full, engine = ct, "cloud"
         st["src_final"] = full            # chatbox 那条通路要拿它和云端文本比
+        if self._stale(st):
+            return
         # 延迟阀的固定开销：段尾（最后一个字）→ 现在这一行 = 停顿确认 + 投机/云端收尾
         vad_ms = round((time.time() - float(ev.get("t1") or time.time())) * 1000.0, 1)
         if full and bseg is not None:
@@ -686,9 +704,13 @@ class StreamChain:
         e2e = 段尾（最后一个字）→ 第一声落地；open = 起话 → 第一声落地。
         第一声可能是负的（说完之前就已经开口）—— 那才是真同传，不夹到 0。
         """
+        if st is not None and self._stale(st):
+            return
         sid = bseg.get("id")
         if st is None:
             st = self._stmap.get(sid)
+        if st is not None and self._stale(st):
+            return
         fa = self._fa.get(sid)
         t1 = self._t1.get(sid)
         t0 = self._t0.get(sid)
@@ -1005,6 +1027,8 @@ class StreamChain:
     # ------------------------------------------------------------------ 翻译 + 出声
     def _final_tail(self, st, bseg, full, rest):
         """收尾：整句重译 → 和已经念过的部分求公共前缀 → 只补新增的尾巴。"""
+        if self._stale(st):
+            return
         dst = st["dst_lang"]
         t0 = time.time()
         try:
@@ -1032,6 +1056,8 @@ class StreamChain:
                 full_dst = alt
             else:
                 self.log("%s 译文串台但重翻也没救回来：%s" % (self.name, full_dst[:24]), "warn", self.name)
+        if self._stale(st):
+            return
         spoken = (st.get("spoken_acc") or "").strip()
         if not full_dst:
             return
@@ -1090,6 +1116,8 @@ class StreamChain:
         """只念、不改字幕（收尾补尾用）。"""
         if not (self.speak and self.cfg.get("out_on", True)) or not _norm(text):
             return
+        if self._stale(st):
+            return
         if self._mt_off():
             return                              # 关掉翻译就不补念尾巴
         t0 = time.time()
@@ -1101,6 +1129,8 @@ class StreamChain:
                     custom=self._persona()):
                 if echo or not _norm(piece):
                     continue
+                if self._stale(st):
+                    return
                 last = st.get("last_piece") or ""
                 if last and util.similarity(piece, last) > 0.86:
                     continue
@@ -1116,6 +1146,8 @@ class StreamChain:
 
     def _translate_speak(self, st, bseg, text, final=False):
         """翻译一个气口并立刻排进 TTS 队列。dst 是累计的：字幕只增不减，不会「吞字」。"""
+        if self._stale(st):
+            return
         st["last_text"] = (st["last_text"] + text) if not final else text
         if not _norm(text):
             return
@@ -1137,6 +1169,8 @@ class StreamChain:
                     text, src=srcl, dst=dst, card=card, timeout=12.0,
                     want_rate=self.src_key == "mic", ctx=st.get("ctx", ""),
                     custom=self._persona()):
+                if self._stale(st):
+                    return
                 if first is None:
                     first = (time.time() - t0) * 1000.0
                 if echo:
@@ -1167,6 +1201,8 @@ class StreamChain:
                             self.log(f"{self.name} 队列积压 {self._speak_q.qsize()} 段，跳过这片"
                                      f"（等收尾整句补）'{say[:12]}'", "info", self.name)
                     else:
+                        if self._stale(st):
+                            return
                         rate = self._rate(st, rate_hint)
                         sid = bseg["id"]
                         self._pend[sid] = self._pend.get(sid, 0) + 1
@@ -1240,6 +1276,8 @@ class StreamChain:
                     self.bus.upd(task.seg, state="err", note=f"合成 {e!r}"[:80])
 
     def _utter(self, task: SpeakTask):
+        if task.seg is not None and self._stale(task.seg):
+            return
         st = None
         voice = task.voice or self.cfg.get("voice", "")
         lang = task.lang or self.cfg.get("dst_lang", "ja")
@@ -1263,6 +1301,8 @@ class StreamChain:
         note_spoken(task.text)
         seg = task.seg
         for chunk in self.tts.stream(task.text, voice, lang, rate=rate):
+            if seg is not None and self._stale(seg):
+                return
             if first is None:
                 first = (time.time() - t0) * 1000.0
                 if seg is not None:

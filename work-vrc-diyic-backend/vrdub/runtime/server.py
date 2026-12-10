@@ -376,9 +376,13 @@ def _sse(request: Request) -> StreamingResponse:
 
             while not biz.stopping:
                 try:
-                    ev = await asyncio.to_thread(q.get, True, 0.1)
+                    ev = q.get_nowait()
                 except queue.Empty:
                     ev = None
+                    # 不要在每个 SSE 连接上反复用 to_thread(q.get, 0.1)：
+                    # 10 Hz 的阻塞等待会制造大量线程任务，多标签页时拖垮默认线程池。
+                    # 这里用非阻塞取队列 + 异步睡眠，事件延迟仍然是同一个 100 ms 量级。
+                    await asyncio.sleep(0.1)
 
                 now = time.time()
                 if ev is not None:

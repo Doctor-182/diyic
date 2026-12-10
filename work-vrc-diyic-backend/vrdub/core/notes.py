@@ -28,7 +28,9 @@ from typing import Any
 from vrdub.core import util
 
 
-_MAX_IMAGE_BYTES = 8 * 1024 * 1024
+# 单张图片上限 1 GiB；图片会以 BLOB 存进本机 SQLite，实际可用大小还受
+# 浏览器内存、Next 代理缓冲和 SQLite 单值长度限制影响，不建议真的塞满 1 GiB。
+_MAX_IMAGE_BYTES = 1024 * 1024 * 1024
 _ALLOWED_MIME = {"image/png", "image/jpeg", "image/webp", "image/gif"}
 _DAY_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -520,9 +522,14 @@ class NotesStore:
         except queue.Full:
             pass
         try:
-            self._th.join(timeout=1.0)
+            # 写线程可能正卡在一次 SQLite 提交里；至少给它留出完成时间，
+            # 不能只等 1 秒就 close，否则 _record() 会拿着已关闭的连接继续执行。
+            self._th.join(timeout=3.0)
         except Exception:  # noqa: BLE001
             pass
+        if self._th.is_alive():
+            util.log("笔记写入线程未在 3 秒内退出，跳过数据库关闭以避免半写损坏", "warn", "notes")
+            return
         with self._lk:
             try:
                 self._db.commit()

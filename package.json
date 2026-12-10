@@ -1,0 +1,24 @@
+{
+  "name": "work-vrc-diyic",
+  "version": "1.0.0",
+  "description": "把我说的中文**边说我边用日语说出来**（我的克隆音色），把对方说的日语**实时变中文字幕**，对方打的字**识别成中文浮在原文位置**。\r 延迟：**我说完最后一句 → 对方听到日语，中位 0.46–0.85 s，长句最差 p90 1.1–2.7 s（最好的一句 0.17 s，部分句子我还没说完就开口了）**；对方说完 → 中文字幕 **0.30 s**。这是本机 8 次评测的分布（p50 0.46 / 0.48 / 0.55 / 0.63 / 0.84 / 0.85 / 1.38 s；p90 1.11–2.73 s），抖动几乎全来自云端 ASR 与 TTS 首包（ASR 0.4–3.2 s、TTS 0.74–1.20 s），逐句数据在 `out/bench.md`。",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Doctor-182/diyic.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/Doctor-182/diyic/issues"
+  },
+  "homepage": "https://github.com/Doctor-182/diyic#readme"
+}

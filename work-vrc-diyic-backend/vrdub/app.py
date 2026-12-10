@@ -1449,12 +1449,19 @@ class App:
 
     # ================================================================ 麦克风 / 链
     def set_mic(self, on):
-        """统一的闭麦/开麦入口：写配置、更新总线、通知浮窗、广播状态。"""
-        self.cfg.update({"mic_on": bool(on)})
-        self.bus.set_mic(on=bool(on))
+        """统一的闭麦/开麦入口：写配置、更新总线、广播状态。
+
+        这里必须走 `api_cfg()`，不能只改 `cfg` 再 `bus.set_mic()`：
+        `api_cfg()` 会继续调用 `apply()`，闭麦时才能通过 `_apply_chain_gates()`
+        取消已经进入识别/翻译/合成队列的 A 链内容。只改配置的话，界面已经显示
+        闭麦，但在途语音仍可能继续出字甚至出声。
+        """
+        on = bool(on)
+        result = self.api_cfg({"mic_on": on})
+        if result.get("ok") is False:
+            return result
         util.log("麦克风 " + ("开" if on else "闭"), "info", "mic")
-        self._st_event()
-        return {"ok": True, "mic_on": bool(on)}
+        return {"ok": True, "mic_on": on}
 
     def api_mic(self, body):
         """给 HTTP 用的开麦/闭麦；body 不带 `on` 时表示“切换”。"""
@@ -1464,7 +1471,11 @@ class App:
         """只允许网页改五个链总闸，防止任意配置键从这条通道混进来。"""
         patch = {k: bool(v) for k, v in (body or {}).items()
                  if k in ("out_on", "in_on", "ocr_on", "asr_on", "mt_on")}
-        self.api_cfg(patch)
+        result = self.api_cfg(patch)
+        # GGUF 显存不足等配置拒绝必须原样传回前端；旧实现无条件返回 ok=True，
+        # 会让开关显示“已切换”，实际后端还停在旧档位。
+        if result.get("ok") is False:
+            return result
         return {"ok": True, **{k: bool(self.cfg.get(k))
                                for k in ("out_on", "in_on", "ocr_on", "asr_on", "mt_on")}}
 

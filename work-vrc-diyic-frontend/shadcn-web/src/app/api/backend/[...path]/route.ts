@@ -14,6 +14,10 @@ async function proxy(request: NextRequest, context: RouteContext) {
   headers.delete("connection");
   headers.delete("content-length");
   headers.delete("accept-encoding");
+  // 浏览器/命令行在带较大请求体时会加 Expect: 100-continue，Node 的 fetch
+  // 明确不支持转发这个头，会直接抛 NotSupportedError: expect header not supported。
+  // 把它去掉后由 fetch 自己按实际 body 长度发送即可。
+  headers.delete("expect");
 
   // 先把请求体读成 BufferSource 再转发：Next.js 的 route handler 里把
   // request.body 这个 ReadableStream 直接交给 fetch 时，带 body 的 POST
@@ -36,7 +40,16 @@ async function proxy(request: NextRequest, context: RouteContext) {
   try {
     response = await fetch(target, init);
   } catch (error) {
-    console.error("[api/backend] proxy failed", target, error);
+    // fetch 的 TypeError 只给出 “fetch failed”，真正原因在 cause 里（如
+    // ECONNREFUSED / UND_ERR_SOCKET），把 cause 一起打出来，便于定位是网络
+    // 不通、连接被重置还是请求头/请求体不合法。
+    const cause = error instanceof Error ? (error as Error & { cause?: unknown }).cause : undefined;
+    console.error("[api/backend] proxy failed", target, {
+      cause: cause || error,
+      method: request.method,
+      contentType: headers.get("content-type"),
+      bodyBytes: body?.byteLength,
+    });
     return Response.json(
       {
         err: "连不上同传后端",

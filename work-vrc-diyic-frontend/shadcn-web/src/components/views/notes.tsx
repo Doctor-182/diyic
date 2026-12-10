@@ -113,6 +113,14 @@ function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
+function assertOk(result: { ok?: boolean; err?: string } | null | undefined, fallback: string) {
+  // 后端统一用 HTTP 200 + {ok:false} 表示业务失败；不检查会被前端误报成成功。
+  if (!result || result.ok === false) {
+    throw new Error(result?.err || fallback);
+  }
+  return result;
+}
+
 export function NotesView() {
   const { notify } = useBackend();
   const [notes, setNotes] = React.useState<NoteSummary[]>([]);
@@ -136,9 +144,12 @@ export function NotesView() {
   const [saving, setSaving] = React.useState(false);
   const [uploading, setUploading] = React.useState(false);
   const fileRef = React.useRef<HTMLInputElement | null>(null);
+  const loadSeq = React.useRef(0);
 
   const load = React.useCallback(
     async (keepSelection = false, silent = false) => {
+      const seq = loadSeq.current + 1;
+      loadSeq.current = seq;
       if (!silent) setLoading(true);
       try {
         const result = await getNotes({
@@ -149,6 +160,8 @@ export function NotesView() {
           trash,
           limit: 365,
         });
+        // 筛选条件切换后旧请求可能后到；只接受最后一次请求的结果。
+        if (seq !== loadSeq.current) return;
         setNotes(result.notes || []);
         setTotal(result.total || 0);
         setCounts((current) => result.counts ?? {
@@ -159,11 +172,11 @@ export function NotesView() {
         setToday(result.today || "");
         if (!keepSelection) setSelected([]);
       } catch (reason) {
-        if (!silent) {
+        if (seq === loadSeq.current && !silent) {
           notify(reason instanceof Error ? reason.message : "聊天笔记加载失败", "error");
         }
       } finally {
-        if (!silent) setLoading(false);
+        if (seq === loadSeq.current) setLoading(false);
       }
     },
     [filters, trash, notify],
@@ -207,6 +220,7 @@ export function NotesView() {
     setAuto(enabled);
     try {
       const result = await saveNotesSettings(enabled);
+      assertOk(result, "自动记录开关保存失败");
       setAuto(Boolean(result.auto));
       notify(
         enabled ? "已开启自动记录：每天的 B 链聊天会自动归档" : "已关闭自动记录，已有笔记不会删除",
@@ -259,7 +273,7 @@ export function NotesView() {
     if (trash) {
       if (!window.confirm(`彻底删除选中的 ${selected.length} 篇笔记？此操作不可恢复。`)) return;
       try {
-        await purgeNotes(selected);
+        assertOk(await purgeNotes(selected), "删除失败");
         notify("已彻底删除选中的笔记", "success");
         await load();
       } catch (reason) {
@@ -269,7 +283,7 @@ export function NotesView() {
     }
     if (!window.confirm(`把选中的 ${selected.length} 篇笔记移入回收站？`)) return;
     try {
-      await deleteNotes(selected);
+      assertOk(await deleteNotes(selected), "删除失败");
       notify("已移入回收站，可在回收站恢复", "success");
       await load();
     } catch (reason) {
@@ -279,21 +293,30 @@ export function NotesView() {
 
   const deleteAll = async () => {
     if (!notes.length) return;
+    // 有筛选条件时只能删当前列表；旧实现无条件 all=true 会越过筛选清空全库。
+    const filtered = Boolean(filters.q || filters.from || filters.to || filters.tag);
+    const ids = notes.map((note) => note.id);
     if (trash) {
-      if (!window.confirm("清空回收站？其中的聊天笔记将无法恢复。")) return;
+      const tip = filtered
+        ? `彻底删除当前筛选项下的 ${ids.length} 篇笔记？此操作不可恢复。`
+        : "清空回收站？其中的聊天笔记将无法恢复。";
+      if (!window.confirm(tip)) return;
       try {
-        await purgeNotes([], true);
-        notify("回收站已清空", "success");
+        assertOk(await (filtered ? purgeNotes(ids) : purgeNotes([], true)), "清空失败");
+        notify(filtered ? "已彻底删除当前筛选项下的笔记" : "回收站已清空", "success");
         await load();
       } catch (reason) {
         notify(reason instanceof Error ? reason.message : "清空失败", "error");
       }
       return;
     }
-    if (!window.confirm("把当前列表里的全部聊天笔记移入回收站？")) return;
+    const tip = filtered
+      ? `把当前筛选项下的 ${ids.length} 篇聊天笔记移入回收站？`
+      : "把当前列表里的全部聊天笔记移入回收站？";
+    if (!window.confirm(tip)) return;
     try {
-      await deleteNotes([], true);
-      notify("全部聊天笔记已移入回收站", "success");
+      assertOk(await (filtered ? deleteNotes(ids) : deleteNotes([], true)), "清空失败");
+      notify(filtered ? "当前筛选项下的笔记已移入回收站" : "全部聊天笔记已移入回收站", "success");
       await load();
     } catch (reason) {
       notify(reason instanceof Error ? reason.message : "清空失败", "error");
@@ -303,7 +326,7 @@ export function NotesView() {
   const restoreSelected = async () => {
     if (!selected.length) return;
     try {
-      await restoreNotes(selected);
+      assertOk(await restoreNotes(selected), "恢复失败");
       notify("已恢复选中的笔记", "success");
       await load();
     } catch (reason) {
@@ -322,6 +345,7 @@ export function NotesView() {
         remark: editRemark,
         tags,
       });
+      assertOk(result, "保存失败");
       if (result.note) {
         setDetail(result.note);
         setEditTitle(result.note.title || "");
@@ -370,17 +394,17 @@ export function NotesView() {
           notify(`${file.name} 不是图片文件`, "error");
           continue;
         }
-        if (file.size > 8 * 1024 * 1024) {
-          notify(`${file.name} 超过 8 MB，已跳过`, "error");
+        if (file.size >= 1024 * 1024 * 1024) {
+          notify(`${file.name} 不小于 1 GB，已跳过`, "error");
           continue;
         }
         const data = await fileToDataUrl(file);
-        await addNoteImage({
+        assertOk(await addNoteImage({
           id: detail.id,
           name: file.name,
           mime: file.type,
           data,
-        });
+        }), "图片上传失败");
       }
       const refreshed = await getNote(detail.id);
       if (refreshed.note) setDetail(refreshed.note);
@@ -396,7 +420,7 @@ export function NotesView() {
   const removeImage = async (imageId: number) => {
     if (!detail) return;
     try {
-      await deleteNoteImage(imageId);
+      assertOk(await deleteNoteImage(imageId), "移除图片失败");
       const refreshed = await getNote(detail.id);
       if (refreshed.note) setDetail(refreshed.note);
       notify("图片已移除", "success");
@@ -410,7 +434,7 @@ export function NotesView() {
     if (!detail) return;
     if (!window.confirm("把这篇聊天笔记移入回收站？")) return;
     try {
-      await deleteNotes([detail.id]);
+      assertOk(await deleteNotes([detail.id]), "删除失败");
       setDetailOpen(false);
       notify("已移入回收站", "success");
       await load();
@@ -422,7 +446,7 @@ export function NotesView() {
   const restoreDetail = async () => {
     if (!detail) return;
     try {
-      await restoreNotes([detail.id]);
+      assertOk(await restoreNotes([detail.id]), "恢复失败");
       setDetailOpen(false);
       notify("笔记已恢复", "success");
       await load();
@@ -773,21 +797,28 @@ export function NotesView() {
                       <span className="text-sm font-medium">图片</span>
                       <span className="text-[11px] tabular-nums text-muted-foreground">{detail.images.length} 张</span>
                     </div>
-                    <label className={cn("inline-flex items-center gap-1.5 text-xs", uploading ? "opacity-60" : "cursor-pointer")}>
-                      <input
-                        ref={fileRef}
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        className="sr-only"
-                        disabled={uploading}
-                        onChange={(event) => void uploadImages(event)}
-                      />
-                      <span className="inline-flex items-center gap-1.5 rounded-lg border bg-background px-2.5 py-1.5 text-xs hover:bg-muted">
-                        <ImagePlus className="size-3.5" />
-                        {uploading ? "上传中…" : "添加图片"}
-                      </span>
-                    </label>
+                    <input
+                      ref={fileRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="sr-only"
+                      disabled={uploading}
+                      onChange={(event) => void uploadImages(event)}
+                    />
+                    {/* 用按钮主动触发隐藏 input，比依赖 label 的隐式激活更稳；
+                        某些浏览器/弹窗焦点环境下点击 label 不会触发 change。 */}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="gap-1.5"
+                      disabled={uploading}
+                      onClick={() => fileRef.current?.click()}
+                    >
+                      <ImagePlus className="size-3.5" />
+                      {uploading ? "上传中…" : "添加图片"}
+                    </Button>
                   </div>
                   {detail.images.length ? (
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

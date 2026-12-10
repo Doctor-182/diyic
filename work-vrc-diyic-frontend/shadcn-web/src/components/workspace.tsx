@@ -103,7 +103,9 @@ function Toaster() {
       role="status"
       aria-live="polite"
       className={cn(
-        "fixed right-4 bottom-4 z-50 flex max-w-sm items-start gap-3 rounded-xl border bg-popover px-4 py-3 text-sm shadow-xl shadow-black/10 dark:shadow-black/40",
+        // 弹窗的遮罩和内容都在 z-50，提示条必须更高一层，否则会被
+        // Dialog 的半透明虚化盖住，用户看不到“图片已添加”等结果。
+        "fixed right-4 bottom-4 z-[100] flex max-w-sm items-start gap-3 rounded-xl border bg-popover px-4 py-3 text-sm shadow-xl shadow-black/10 dark:shadow-black/40",
         toast.tone === "error"
           ? "border-red-200 dark:border-red-900/60"
           : toast.tone === "success"

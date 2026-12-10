@@ -68,6 +68,7 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
   const [toast, setToast] = React.useState<Toast | null>(null);
   const toastTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingCfg = React.useRef<Record<string, { value: ConfigValue; until: number }>>({});
+  const refreshSeq = React.useRef(0);
 
   const markPending = React.useCallback((patch: Record<string, ConfigValue>) => {
     const until = Date.now() + 2500;
@@ -102,18 +103,24 @@ export function BackendProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refresh = React.useCallback(async () => {
+    const seq = refreshSeq.current + 1;
+    refreshSeq.current = seq;
     try {
       const next = await getState();
+      // 1.5 秒轮询可能重叠：只有最后一次请求能覆盖页面状态，
+      // 否则慢响应会把用户刚改的配置又拉回旧值。
+      if (seq !== refreshSeq.current) return;
       setState({ ...next, cfg: withPending(next.cfg) });
       setConnected(true);
       setError("");
       setLastSync(Date.now());
       if (next.devices) setDevices(next.devices);
     } catch (reason) {
+      if (seq !== refreshSeq.current) return;
       setConnected(false);
       setError(messageOf(reason));
     } finally {
-      setLoading(false);
+      if (seq === refreshSeq.current) setLoading(false);
     }
   }, [withPending]);
 
