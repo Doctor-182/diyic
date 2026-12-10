@@ -1,16 +1,8 @@
 "use client";
 
-// 这个文件是实时转译页，负责查看句子流、切换三条链、观察延迟和最近事件。
+// 这个文件是实时转译页，负责查看句子流、切换三条链、观察延迟和调整麦克风。
 import * as React from "react";
-import {
-  AudioLines,
-  Clock3,
-  Eraser,
-  Mic,
-  Radio,
-  Sparkles,
-  Volume2,
-} from "lucide-react";
+import { AudioLines, Eraser, Mic, Radio } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
 import {
@@ -26,20 +18,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { QuickSendPanel, SpeakerPanel } from "@/components/quick-panels";
 import { clearHistory } from "@/lib/api";
-import {
-  CHAIN_LABELS,
-  formatClock,
-  formatNumber,
-  langName,
-} from "@/lib/format";
-
-interface LogItem {
-  id: number;
-  time: string;
-  text: string;
-  tone: "info" | "success" | "error";
-}
+import { formatClock, formatNumber, langName } from "@/lib/format";
 
 export function LiveView() {
   const {
@@ -54,38 +35,6 @@ export function LiveView() {
   } = useBackend();
   const cfg = state?.cfg || {};
   const [filter, setFilter] = React.useState("all");
-  const [logs, setLogs] = React.useState<LogItem[]>([]);
-  const lastId = React.useRef<string | null>(null);
-
-  React.useEffect(() => {
-    const newest = state?.last?.[state.last.length - 1];
-    if (!newest || newest.id === lastId.current) return;
-    lastId.current = newest.id;
-    setLogs((current) =>
-      [
-        {
-          id: Date.now(),
-          time: formatClock(newest.ts) || new Date().toLocaleTimeString("zh-CN"),
-          text: `${CHAIN_LABELS[newest.chain || "A"]?.name || "句子"}：${newest.dst || newest.src || "已更新"}`,
-          tone: newest.state === "err" ? ("error" as const) : ("success" as const),
-        },
-        ...current,
-      ].slice(0, 30),
-    );
-  }, [state?.last]);
-
-  const displayLogs = React.useMemo<LogItem[]>(() => {
-    if (connected || logs[0]?.text === "与后端的连接断开") return logs;
-    return [
-      {
-        id: -1,
-        time: "刚刚",
-        text: "与后端的连接断开",
-        tone: "error" as const,
-      },
-      ...logs,
-    ].slice(0, 30);
-  }, [connected, logs]);
 
   const segments = React.useMemo(() => {
     const list = state?.last || [];
@@ -237,10 +186,12 @@ export function LiveView() {
         </Panel>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1.6fr_1fr]">
+      <div className="grid gap-4 xl:h-[calc(100dvh-17rem)] xl:min-h-[30rem] xl:grid-cols-[1.6fr_1fr]">
         <Panel
           title="句子流"
           description="原文、译文、延迟和状态都在这里"
+          className="flex h-full min-h-0 flex-col overflow-hidden"
+          contentClassName="flex min-h-0 flex-1 flex-col"
           action={
             <div className="flex items-center gap-2">
               <Badge variant="outline">{segments.length} 句</Badge>
@@ -272,7 +223,7 @@ export function LiveView() {
               <TabsTrigger value="C">C 链</TabsTrigger>
             </TabsList>
           </Tabs>
-          <div className="mt-4 max-h-[min(58vh,40rem)] overflow-y-auto overscroll-contain pr-2 scrollbar-thin">
+          <div className="mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2 scrollbar-thin">
             <SentenceList
               segments={segments}
               limit={30}
@@ -285,60 +236,9 @@ export function LiveView() {
           </div>
         </Panel>
 
-        <div className="grid gap-4">
-          <Panel title="最近事件" description="只保留当前页面的最近 30 条">
-            <div className="max-h-72 space-y-2 overflow-y-auto pr-1 scrollbar-thin">
-              {displayLogs.length ? (
-                displayLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex items-start gap-2.5 rounded-lg border bg-card px-2.5 py-2"
-                  >
-                    <span
-                      className={cn(
-                        "mt-1.5 size-1.5 shrink-0 rounded-full",
-                        log.tone === "error"
-                          ? "bg-red-500"
-                          : log.tone === "success"
-                            ? "bg-emerald-500"
-                            : "bg-muted-foreground/50",
-                      )}
-                    />
-                    <div className="min-w-0">
-                      <p className="text-xs leading-5">{log.text}</p>
-                      <p className="mt-0.5 text-[10px] tabular-nums text-muted-foreground">
-                        {log.time}
-                      </p>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <p className="rounded-lg border border-dashed p-4 text-xs text-muted-foreground">
-                  新句子、连接变化和错误会记录在这里。
-                </p>
-              )}
-            </div>
-          </Panel>
-          <Panel title="小提示">
-            <div className="space-y-3 text-xs leading-5 text-muted-foreground">
-              <div className="flex gap-2">
-                <Mic className="mt-0.5 size-3.5 shrink-0" />
-                <p>CapsLock 可以随时闭麦。闭麦时不会删除已经排队的句子。</p>
-              </div>
-              <div className="flex gap-2">
-                <Volume2 className="mt-0.5 size-3.5 shrink-0" />
-                <p>如果 B 链听不到声音，先确认 VRChat 正在输出声音，再到“声音设备”做回环自测。</p>
-              </div>
-              <div className="flex gap-2">
-                <Clock3 className="mt-0.5 size-3.5 shrink-0" />
-                <p>延迟突然变高时，先关闭“精修”或减少同时打开的链路。</p>
-              </div>
-              <div className="flex gap-2">
-                <Sparkles className="mt-0.5 size-3.5 shrink-0" />
-                <p>识别状态为“已丢弃”通常表示声音太短或检测为回声，不一定是故障。</p>
-              </div>
-            </div>
-          </Panel>
+        <div className="grid gap-4 xl:min-h-0 xl:overflow-y-auto xl:pr-1 xl:scrollbar-thin">
+          <QuickSendPanel />
+          <SpeakerPanel />
         </div>
       </div>
     </div>
