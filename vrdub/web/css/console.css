@@ -98,6 +98,7 @@ button:hover { border-color: var(--a); }
 .thresh { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 .thresh input[type=range] { flex: 1; }
 .thresh b { color: var(--text); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
+.micWarn { color: var(--warn); font-size: 12px; }
 
 /* 实时句子表（首屏下方，对齐原前端规格） */
 #app { min-height: 100vh; }

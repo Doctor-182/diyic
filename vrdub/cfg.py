@@ -335,6 +335,19 @@ def _load_env(path):
     return c
 
 
+def _warn(msg):
+    """配置层失败可见化（5.1）：既不静默，也不因日志本身失败而炸。"""
+    try:
+        print("[cfg] " + msg, flush=True)
+    except Exception:
+        pass
+    try:
+        from . import util
+        util.log(msg, "err", "cfg")
+    except Exception:
+        pass
+
+
 class Cfg:
     """线程安全的配置容器。所有模块拿同一个实例。"""
 
@@ -391,19 +404,25 @@ class Cfg:
                         self.save()
                     except Exception:
                         pass
-        except Exception:
+        except Exception as e:
             try:
                 shutil.copy(self.path, self.path + ".bad")
             except Exception:
                 pass
+            _warn("配置文件损坏/读不了（%s: %s）：%s；已备份 .bad，用默认值启动"
+                  % (type(e).__name__, e, self.path))
 
     def save(self):
         tmp = self.path + ".tmp"
-        with self._lk:
-            data = {k: v for k, v in self._d.items() if k not in PERSIST_SKIP}
-        with open(tmp, "w", encoding="utf-8") as fh:
-            json.dump(data, fh, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
+        try:
+            with self._lk:
+                data = {k: v for k, v in self._d.items() if k not in PERSIST_SKIP}
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=1)
+            os.replace(tmp, self.path)
+        except Exception as e:
+            _warn("配置写盘失败（%s: %s）：%s；本次改动只在内存，重启会丢"
+                  % (type(e).__name__, e, self.path))
 
     # ---------------------------------------------------------------- 读写
     def get(self, k, default=None):

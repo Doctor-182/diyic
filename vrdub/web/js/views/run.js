@@ -197,6 +197,14 @@ export function initRun(store) {
     setTx($("#dbMic"), Number(lv.mic) <= -89 ? "–∞ dB" : Math.round(lv.mic) + " dB");
     setTx($("#dbLoop"), Number(lv.loop) <= -89 ? "–∞ dB" : Math.round(lv.loop) + " dB");
 
+    // 麦克风失败原因可见（5.1）
+    const mw = $("#micWarn");
+    if (mw) {
+      const reason = (s.mic && s.mic.reason) || "";
+      if (reason) { mw.hidden = false; setTx(mw, "⚠ " + reason); }
+      else { mw.hidden = true; }
+    }
+
     // 字幕
     renderSub("A", (s.segs || {}).A);
     renderSub("B", (s.segs || {}).B);
