@@ -1,25 +1,31 @@
-/* 引导（批次 4）：装配 store / 运行层 / 设置抽屉 / 事件通道。 */
+/* 引导（批次 4 架构重做）：单一 store 真相源。
+   SSE/轮询/初始化都只「喂 store」，视图（run/settings）各自订阅 store 渲染，互不直接调用。 */
 import { api } from "./api.js";
 import { connect } from "./sse.js";
 import { createStore } from "./store.js";
-import { $, setTx } from "./util.js";
 import { initRun } from "./views/run.js";
 import { initSettings } from "./views/settings.js";
 
 const store = createStore({
+  conn: "off",
+  ver: "", pid: 0, uptime_s: 0,
   cfg: {}, devices: { input: [], output: [], loop: [] }, voices: [],
-  metrics: {}, asr: {}, mic: {}, last: [], logs: [], ver: "", pid: 0, uptime_s: 0,
+  metrics: {}, asr: {}, mic: {}, env: {},
+  segs: { A: null, B: null },          // 每条链最新段（字幕）
+  levels: { mic: -90, loop: -90 },     // 电平
+  logs: [],
 });
 
-const run = initRun(store);
-const settings = initSettings(store);
+initRun(store);
+initSettings(store);
 
-store.subscribe((s) => { run.update(s); settings.update(); });
-
-function setConn(state, text) {
-  const dot = $("#connDot");
-  dot.className = "dot " + (state === "on" ? "on" : state === "retry" ? "" : "off");
-  setTx($("#connText"), text || (state === "on" ? "在线" : state === "retry" ? "重连中…" : "未连接"));
+function pickLatest(last) {
+  const segs = { A: null, B: null };
+  for (const s of last || []) {
+    if (s.chain === "A" && !segs.A) segs.A = s;
+    if (s.chain === "B" && !segs.B) segs.B = s;
+  }
+  return segs;
 }
 
 async function pullState() {
@@ -27,39 +33,40 @@ async function pullState() {
   store.set({
     cfg: s.cfg || {}, devices: s.devices || { input: [], output: [], loop: [] },
     voices: s.voices || [], metrics: s.metrics || {}, asr: s.asr || {}, mic: s.mic || {},
-    last: s.last || [], ver: s.ver, pid: s.pid, uptime_s: s.uptime_s,
+    segs: pickLatest(s.last), logs: (s.logs || []).slice(-200),
+    ver: s.ver, pid: s.pid, uptime_s: s.uptime_s, conn: "on",
   });
-  run.seed(s);
-  settings.seedLogs(s.logs);
 }
 
 function onEvent(ev) {
   if (!ev || !ev.k) return;
   switch (ev.k) {
-    case "level": run.onLevel(ev); break;
-    case "seg": run.onSeg(ev.seg); break;
-    case "st": store.set({ cfg: ev.cfg || {}, metrics: ev.metrics || {} }); break;
-    case "mic": store.set({ mic: ev }); break;
-    case "log": settings.pushLog(ev); break;
+    case "level":
+      store.set((s) => ({ ...s, levels: { mic: ev.mic, loop: ev.loop } }));
+      break;
+    case "seg":
+      if (ev.seg && (ev.seg.chain === "A" || ev.seg.chain === "B")) {
+        store.set((s) => ({ ...s, segs: { ...s.segs, [ev.seg.chain]: ev.seg } }));
+      }
+      break;
+    case "st":
+      store.set({ cfg: ev.cfg || {}, metrics: ev.metrics || {} });
+      break;
+    case "mic":
+      store.set({ mic: ev });
+      break;
+    case "log":
+      store.set((s) => ({ ...s, logs: [...s.logs.slice(-199), ev] }));
+      break;
     default: break;
   }
 }
 
 (async function boot() {
-  try {
-    await pullState();
-    setConn("on", "在线 · pid " + store.get().pid);
-  } catch (e) {
-    setConn("off", "后端未连接");
-  }
-  connect(onEvent, (st) => {
-    if (st === "on") setConn("on", "在线 · pid " + store.get().pid);
-    else setConn("retry", "重连中…");
-  });
-  // 延迟指标不在 SSE 里，单独轻轮询
+  try { await pullState(); } catch (_) { store.set({ conn: "off" }); }
+  connect(onEvent, (st) => store.set({ conn: st === "on" ? "on" : "retry" }));
   setInterval(async () => {
     try { const m = await api.metrics(); store.set({ metrics: { A: m.A, B: m.B, C: m.C } }); } catch (_) {}
   }, 3000);
-  // 密钥状态（设置抽屉用）
-  api.env().then((e) => settings.setEnv(e)).catch(() => {});
+  api.env().then((e) => store.set({ env: e })).catch(() => {});
 })();
