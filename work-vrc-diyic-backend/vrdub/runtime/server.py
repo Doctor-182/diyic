@@ -178,6 +178,50 @@ async def get_health(request: Request):
     return await _invoke(request, build)
 
 
+@_api.get("/api/notes")
+async def get_notes(request: Request):
+    """聊天笔记列表；参数全部走 query string，避免 GET 也读 body。"""
+    params = request.query_params
+
+    def load():
+        return _biz().api_notes({
+            "q": params.get("q", ""),
+            "from": params.get("from", ""),
+            "to": params.get("to", ""),
+            "tag": params.get("tag", ""),
+            "trash": params.get("trash", "") in ("1", "true", "yes"),
+            "limit": params.get("limit", "180"),
+        })
+
+    return await _invoke(request, load)
+
+
+@_api.get("/api/notes/settings")
+async def get_notes_settings(request: Request):
+    """读取自动记录开关；默认关闭。"""
+    return await _invoke(request, lambda: _biz().api_notes_settings({}))
+
+
+@_api.get("/api/notes/{note_id}")
+async def get_note(request: Request, note_id: int):
+    """单篇笔记详情（消息、标签、备注、图片元数据）。"""
+    return await _invoke(request, lambda: _biz().api_note(note_id))
+
+
+@_api.get("/api/notes/image/{image_id}")
+async def get_note_image(request: Request, image_id: int):
+    """直接返回图片字节；图片存在 SQLite 里，所以不暴露任何磁盘路径。"""
+    try:
+        found = _biz().notes.image_bytes(image_id)
+    except Exception as e:  # noqa: BLE001
+        util.log(f"读取笔记图片出错：{e!r}", "err", "srv")
+        return _json({"ok": False, "err": repr(e)}, 500)
+    if found is None:
+        return _json({"ok": False, "err": "not found"}, 404)
+    data, mime, _name = found
+    return Response(content=data, media_type=mime, headers=_NO_STORE)
+
+
 def _crop_response():
     """读取最近一次 OCR 裁剪图；没有图时返回旧版一致的 404。"""
     fp = _biz().last_crop
@@ -218,6 +262,13 @@ _POST_METHODS = {
     "/api/ocr/region": "api_ocr_region",
     "/api/ocr/test": "api_ocr_test",
     "/api/ocr/once": "api_ocr_once",
+    "/api/notes/update": "api_notes_update",
+    "/api/notes/delete": "api_notes_delete",
+    "/api/notes/restore": "api_notes_restore",
+    "/api/notes/purge": "api_notes_purge",
+    "/api/notes/settings": "api_notes_settings",
+    "/api/notes/image": "api_notes_image",
+    "/api/notes/image_delete": "api_notes_image_delete",
 }
 
 

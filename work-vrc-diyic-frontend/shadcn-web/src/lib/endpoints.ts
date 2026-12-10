@@ -3,7 +3,7 @@ export interface Endpoint {
   method: "GET" | "POST";
   path: string;
   label: string;
-  group: "状态" | "链路" | "声音" | "音色" | "屏幕" | "运维";
+  group: "状态" | "链路" | "声音" | "音色" | "屏幕" | "笔记" | "运维";
   description: string;
   sample?: string;
   warn?: string;
@@ -207,6 +207,91 @@ export const ENDPOINTS: Endpoint[] = [
     group: "屏幕",
     description: "立即抓取并识别一帧，不改变轮询状态。",
     sample: JSON.stringify({}, null, 2),
+  },
+  {
+    method: "GET",
+    path: "/api/notes",
+    label: "笔记列表",
+    group: "笔记",
+    description: "按关键词、日期、标签或回收站筛选聊天笔记。",
+  },
+  {
+    method: "GET",
+    path: "/api/notes/settings",
+    label: "笔记开关",
+    group: "笔记",
+    description: "读取自动归档开关和今天日期。",
+  },
+  {
+    method: "GET",
+    path: "/api/notes/1",
+    label: "笔记详情",
+    group: "笔记",
+    description: "读取 1 号笔记的消息和图片元数据。",
+  },
+  {
+    method: "GET",
+    path: "/api/notes/image/1",
+    label: "笔记图片",
+    group: "笔记",
+    description: "读取 1 号图片的原始字节。",
+  },
+  {
+    method: "POST",
+    path: "/api/notes/update",
+    label: "保存笔记",
+    group: "笔记",
+    description: "保存标题、备注、标签。",
+    sample: JSON.stringify({ id: 1, title: "朋友聊天", remark: "", tags: ["朋友"] }, null, 2),
+  },
+  {
+    method: "POST",
+    path: "/api/notes/delete",
+    label: "移入回收站",
+    group: "笔记",
+    description: "把笔记移入回收站；all=true 清空全部活动笔记。",
+    sample: JSON.stringify({ ids: [1] }, null, 2),
+  },
+  {
+    method: "POST",
+    path: "/api/notes/restore",
+    label: "恢复笔记",
+    group: "笔记",
+    description: "从回收站恢复指定笔记。",
+    sample: JSON.stringify({ ids: [1] }, null, 2),
+  },
+  {
+    method: "POST",
+    path: "/api/notes/purge",
+    label: "彻底删除",
+    group: "笔记",
+    description: "彻底删除回收站笔记；all=true 清空回收站。",
+    sample: JSON.stringify({ ids: [1] }, null, 2),
+    warn: "彻底删除后无法恢复，消息和图片一起删除。",
+  },
+  {
+    method: "POST",
+    path: "/api/notes/settings",
+    label: "自动归档",
+    group: "笔记",
+    description: "打开或关闭自动生成聊天笔记。",
+    sample: JSON.stringify({ auto: true }, null, 2),
+  },
+  {
+    method: "POST",
+    path: "/api/notes/image",
+    label: "添加图片",
+    group: "笔记",
+    description: "把图片的 base64 写入笔记。",
+    sample: JSON.stringify({ id: 1, name: "a.png", mime: "image/png", data: "..." }, null, 2),
+  },
+  {
+    method: "POST",
+    path: "/api/notes/image_delete",
+    label: "删除图片",
+    group: "笔记",
+    description: "删除单张笔记图片。",
+    sample: JSON.stringify({ id: 1 }, null, 2),
   },
   {
     method: "POST",

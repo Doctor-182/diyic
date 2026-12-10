@@ -202,3 +202,55 @@ export interface ApiResult<T = unknown> {
   cfg?: AppConfig;
   data?: T;
 }
+
+export interface NoteMessage {
+  id?: number;
+  ts: string;
+  src: string;
+  dst: string;
+  chain?: string;
+}
+
+export interface NoteImage {
+  id: number;
+  name: string;
+  mime: string;
+  created_at: string;
+}
+
+export interface NoteSummary {
+  id: number;
+  day: string;
+  title: string;
+  auto: boolean;
+  remark: string;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+  deleted_at?: string | null;
+  message_count: number;
+  match_count: number;
+  image_count: number;
+  cover_image_id?: number | null;
+  preview: NoteMessage[];
+}
+
+export interface NoteDetail extends NoteSummary {
+  messages: NoteMessage[];
+  images: NoteImage[];
+}
+
+export interface NotesListResponse {
+  ok?: boolean;
+  notes: NoteSummary[];
+  total: number;
+  counts?: { active: number; trash: number };
+  auto: boolean;
+  today: string;
+}
+
+export interface NotesSettingsResponse {
+  ok?: boolean;
+  auto: boolean;
+  today: string;
+}

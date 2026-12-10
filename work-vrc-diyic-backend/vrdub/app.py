@@ -104,6 +104,7 @@ from vrdub.tts import tts_local as ttslocalmod
 from vrdub.core import util
 from vrdub.core import version
 from vrdub.core import paths as pathmod
+from vrdub.core import notes as notesmod
 from vrdub.asr import asr_gguf
 from vrdub.core import vram as vrammod
 from vrdub.audio import speaker as speakermod
@@ -140,6 +141,10 @@ class App:
         self.t0 = time.time()
         self.cfg = cfgmod.Cfg()
         self.bus = busmod.Bus()
+        # 聊天笔记：SQLite 单文件，后台线程写入，不依赖任何数据库服务。
+        self.notes = notesmod.NotesStore(pathmod.NOTES_DB)
+        # 只观察 B 链“最终 done”段；是否真正落库由 NotesStore.auto 决定。
+        self.bus.add_listener(self.notes.capture)
         self.stopping = False
 
         # ---- 云端客户端 -------------------------------------------------
@@ -1057,6 +1062,67 @@ class App:
               "B": metrics.summarize(segs, "B"), "C": metrics.summarize(segs, "C"),
               "rows": self.bus.recent(50)})
 
+    # ================================================================ 聊天笔记
+    def api_notes(self, body):
+        """聊天笔记列表：支持关键词、日期区间、标签和回收站筛选。"""
+        body = body if isinstance(body, dict) else {}
+        try:
+            limit = int(body.get("limit") or 180)
+        except (TypeError, ValueError):
+            limit = 180
+        return self.notes.list_notes(
+            q=str(body.get("q") or ""),
+            frm=str(body.get("from") or ""),
+            to=str(body.get("to") or ""),
+            tag=str(body.get("tag") or ""),
+            trash=bool(body.get("trash")),
+            limit=limit,
+        )
+
+    def api_note(self, note_id):
+        """读取单篇笔记的完整消息和图片列表。"""
+        return self.notes.get_note(int(note_id or 0))
+
+    def api_notes_update(self, body):
+        """修改笔记的标题、备注或标签。"""
+        return self.notes.update_note(body if isinstance(body, dict) else {})
+
+    def api_notes_delete(self, body):
+        """把选中的笔记（或全部笔记）移入回收站。"""
+        body = body if isinstance(body, dict) else {}
+        return self.notes.delete_notes(list(body.get("ids") or []),
+                                       all_active=bool(body.get("all")))
+
+    def api_notes_restore(self, body):
+        """从回收站恢复指定笔记。"""
+        body = body if isinstance(body, dict) else {}
+        return self.notes.restore_notes(list(body.get("ids") or []))
+
+    def api_notes_purge(self, body):
+        """彻底删除回收站中的笔记（连带消息和图片）。"""
+        body = body if isinstance(body, dict) else {}
+        return self.notes.purge_notes(list(body.get("ids") or []),
+                                     all_deleted=bool(body.get("all")))
+
+    def api_notes_settings(self, body):
+        """读取或修改“自动生成聊天笔记”开关。"""
+        body = body if isinstance(body, dict) else {}
+        if "auto" in body:
+            self.notes.set_auto(bool(body.get("auto")))
+        return self.notes.settings()
+
+    def api_notes_image(self, body):
+        """接收前端读取的 base64 图片，存进 SQLite 的 images 表。"""
+        return self.notes.add_image(body if isinstance(body, dict) else {})
+
+    def api_notes_image_delete(self, body):
+        """删除单张笔记图片。"""
+        body = body if isinstance(body, dict) else {}
+        try:
+            return self.notes.delete_image(int(body.get("id") or 0))
+        except (TypeError, ValueError):
+            return {"ok": False, "err": "missing id"}
+
     # ================================================================ 密钥
     def api_env(self, body):
         r"""看/写密钥。这是安装版里唯一必须手填的东西。
@@ -1947,6 +2013,11 @@ class App:
                 pass
         if self.server is not None:
             self.server.stop()
+        # 先把笔记队列里最后几条写完，再结束进程；即使失败也不能卡住退出。
+        try:
+            self.notes.close()
+        except Exception:  # noqa: BLE001
+            pass
         self._stop.set()
         time.sleep(0.2)
         os._exit(0)

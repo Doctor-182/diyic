@@ -34,11 +34,12 @@ import { SettingsView } from "@/components/views/settings";
 import { ApiConsoleView } from "@/components/views/api-console";
 import { OverviewView } from "@/components/views/overview";
 import { ThemeView } from "@/components/views/theme";
+import { NotesView } from "@/components/views/notes";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-type ViewId = "overview" | "live" | "audio" | "voice" | "ocr" | "settings" | "theme" | "api";
+type ViewId = "overview" | "live" | "audio" | "voice" | "ocr" | "settings" | "theme" | "api" | "notes";
 
 type NavItem = {
   key: string;
@@ -61,7 +62,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
     title: "语言学习",
     items: [
-      { key: "chat-history", label: "聊天记录", icon: MessageSquare },
+      { key: "chat-notes", label: "聊天笔记", icon: MessageSquare, view: "notes" },
       { key: "vocab-quiz", label: "词汇抽查", icon: SpellCheck2 },
     ],
   },
@@ -207,6 +208,8 @@ export function Workspace() {
         return <ThemeView />;
       case "api":
         return <ApiConsoleView />;
+      case "notes":
+        return <NotesView />;
       default:
         return <OverviewView onNavigate={navigate} />;
     }

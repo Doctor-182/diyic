@@ -23,6 +23,9 @@ class Bus:
         self.keep = keep
         self._by_id = {}
         self.seq = itertools.count(1)
+        # 额外的“段更新观察者”（聊天笔记用它抓 B 链最终字幕）。
+        # 和 SSE 订阅不同：观察者不消费队列，只接收一次同步回调，回调里不能做重活。
+        self._hooks = []
         self.levels = {"A": -90.0, "B": -90.0}
         self.mic = {"on": True, "live": False, "dev": None, "reason": ""}
         self.status = {"state": "idle", "since": time.time(), "text": ""}
@@ -38,6 +41,11 @@ class Bus:
     def unsub(self, sid):
         with self._lk:
             self._subs.pop(sid, None)
+
+    def add_listener(self, fn) -> None:
+        """注册段更新回调；聊天笔记只需要在状态变成 done 时入队。"""
+        if callable(fn) and fn not in self._hooks:
+            self._hooks.append(fn)
 
     def emit(self, kind, data=None):
         ev = {"k": kind, "t": int(time.time() * 1000)}
@@ -77,6 +85,12 @@ class Bus:
         with self._lk:
             seg.update(kw)
         self.emit("seg", {"seg": self.pub(seg)})
+        # 回调放在锁外，避免观察者写数据库时把总线锁住。
+        for fn in list(self._hooks):
+            try:
+                fn(seg)
+            except Exception:  # noqa: BLE001 - 观察者失败不能影响字幕链路
+                pass
         return seg
 
     def pub(self, seg):

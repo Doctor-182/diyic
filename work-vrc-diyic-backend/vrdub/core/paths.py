@@ -52,6 +52,9 @@ REC_DIR = os.path.join(HOME, "recordings")
 
 SETTINGS = os.path.join(CONFIG_DIR, "settings.json")
 ENV_FILE = os.path.join(CONFIG_DIR, ".env.local")
+# 聊天笔记数据库：和配置放在同一个用户目录，卸载程序不会丢；SQLite 单文件，
+# 不需要额外安装数据库服务。目录由 ensure() 一并创建。
+NOTES_DB = os.path.join(HOME, "notes.db")
 
 # 源码目录里的老位置（只读兜底 + 首次启动的迁移来源）
 LEGACY_SETTINGS = os.path.join(ROOT, "data", "settings.json")
@@ -61,7 +64,7 @@ LEGACY_OUT = os.path.join(ROOT, "out")
 
 def ensure() -> None:
     """把用户目录建出来。写不进去就退回到程序目录（便携版/绿色版场景）。"""
-    global HOME, CONFIG_DIR, LOG_DIR, CACHE_DIR, OUT, REC_DIR, SETTINGS, ENV_FILE
+    global HOME, CONFIG_DIR, LOG_DIR, CACHE_DIR, OUT, REC_DIR, SETTINGS, ENV_FILE, NOTES_DB
     for d in (CONFIG_DIR, LOG_DIR, CACHE_DIR, OUT, REC_DIR):
         try:
             os.makedirs(d, exist_ok=True)
@@ -72,7 +75,7 @@ def ensure() -> None:
 
 def _fallback_to_root() -> None:
     """%LOCALAPPDATA% 不可写（极少见：被策略锁掉）时，整体退回程序目录。"""
-    global HOME, CONFIG_DIR, LOG_DIR, CACHE_DIR, OUT, REC_DIR, SETTINGS, ENV_FILE
+    global HOME, CONFIG_DIR, LOG_DIR, CACHE_DIR, OUT, REC_DIR, SETTINGS, ENV_FILE, NOTES_DB
     HOME = ROOT
     CONFIG_DIR = os.path.join(ROOT, "data")
     LOG_DIR = os.path.join(ROOT, "out")
@@ -81,6 +84,7 @@ def _fallback_to_root() -> None:
     REC_DIR = os.path.join(ROOT, "recordings")
     SETTINGS = os.path.join(CONFIG_DIR, "settings.json")
     ENV_FILE = os.path.join(ROOT, ".env.local")
+    NOTES_DB = os.path.join(HOME, "notes.db")
     for d in (CONFIG_DIR, LOG_DIR, CACHE_DIR, OUT, REC_DIR):
         try:
             os.makedirs(d, exist_ok=True)

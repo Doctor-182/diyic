@@ -8,6 +8,9 @@ import type {
   EnvResponse,
   HealthResponse,
   Metrics,
+  NoteDetail,
+  NotesListResponse,
+  NotesSettingsResponse,
   VoiceCloneResponse,
 } from "@/lib/types";
 
@@ -194,6 +197,99 @@ export function clearHistory(): Promise<ApiResult> {
     method: "POST",
     body: JSON.stringify({}),
   });
+}
+
+export interface NoteQuery {
+  q?: string;
+  from?: string;
+  to?: string;
+  tag?: string;
+  trash?: boolean;
+  limit?: number;
+}
+
+export function getNotes(query: NoteQuery = {}): Promise<NotesListResponse> {
+  const params = new URLSearchParams();
+  if (query.q) params.set("q", query.q);
+  if (query.from) params.set("from", query.from);
+  if (query.to) params.set("to", query.to);
+  if (query.tag) params.set("tag", query.tag);
+  if (query.trash) params.set("trash", "1");
+  if (query.limit) params.set("limit", String(query.limit));
+  const suffix = params.size ? `?${params.toString()}` : "";
+  return request<NotesListResponse>(`/notes${suffix}`);
+}
+
+export function getNote(id: number): Promise<{ ok?: boolean; note: NoteDetail }> {
+  return request<{ ok?: boolean; note: NoteDetail }>(`/notes/${id}`);
+}
+
+export function getNotesSettings(): Promise<NotesSettingsResponse> {
+  return request<NotesSettingsResponse>("/notes/settings");
+}
+
+export function saveNotesSettings(auto: boolean): Promise<NotesSettingsResponse> {
+  return request<NotesSettingsResponse>("/notes/settings", {
+    method: "POST",
+    body: JSON.stringify({ auto }),
+  });
+}
+
+export function updateNote(
+  id: number,
+  patch: { title?: string; remark?: string; tags?: string[] },
+): Promise<{ ok?: boolean; note: NoteDetail }> {
+  return request<{ ok?: boolean; note: NoteDetail }>("/notes/update", {
+    method: "POST",
+    body: JSON.stringify({ id, ...patch }),
+  });
+}
+
+export function deleteNotes(
+  ids: number[],
+  all = false,
+): Promise<ApiResult> {
+  return request<ApiResult>("/notes/delete", {
+    method: "POST",
+    body: JSON.stringify({ ids, all }),
+  });
+}
+
+export function restoreNotes(ids: number[]): Promise<ApiResult> {
+  return request<ApiResult>("/notes/restore", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
+  });
+}
+
+export function purgeNotes(ids: number[], all = false): Promise<ApiResult> {
+  return request<ApiResult>("/notes/purge", {
+    method: "POST",
+    body: JSON.stringify({ ids, all }),
+  });
+}
+
+export function addNoteImage(body: {
+  id: number;
+  name: string;
+  mime: string;
+  data: string;
+}): Promise<ApiResult & { id?: number }> {
+  return request<ApiResult & { id?: number }>("/notes/image", {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deleteNoteImage(id: number): Promise<ApiResult> {
+  return request<ApiResult>("/notes/image_delete", {
+    method: "POST",
+    body: JSON.stringify({ id }),
+  });
+}
+
+export function noteImageUrl(id: number): string {
+  return apiUrl(`/notes/image/${id}`);
 }
 
 export interface TextSendResult extends ApiResult {
