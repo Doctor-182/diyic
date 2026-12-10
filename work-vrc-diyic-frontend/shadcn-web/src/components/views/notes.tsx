@@ -138,8 +138,8 @@ export function NotesView() {
   const fileRef = React.useRef<HTMLInputElement | null>(null);
 
   const load = React.useCallback(
-    async (keepSelection = false) => {
-      setLoading(true);
+    async (keepSelection = false, silent = false) => {
+      if (!silent) setLoading(true);
       try {
         const result = await getNotes({
           q: filters.q,
@@ -159,9 +159,11 @@ export function NotesView() {
         setToday(result.today || "");
         if (!keepSelection) setSelected([]);
       } catch (reason) {
-        notify(reason instanceof Error ? reason.message : "聊天笔记加载失败", "error");
+        if (!silent) {
+          notify(reason instanceof Error ? reason.message : "聊天笔记加载失败", "error");
+        }
       } finally {
-        setLoading(false);
+        if (!silent) setLoading(false);
       }
     },
     [filters, trash, notify],
@@ -178,6 +180,16 @@ export function NotesView() {
       cancelled = true;
       window.clearTimeout(timer);
     };
+  }, [load]);
+
+  React.useEffect(() => {
+    // 笔记是持续写入 SQLite 的：页面打开期间每 4 秒静默拉一次最新列表，
+    // 这样 B 链新句子完成后，卡片句数和顶部“句子数量”不需要手动刷新。
+    // 使用 silent=true 避免每次轮询都把整页切到 loading 状态。
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") void load(true, true);
+    }, 4000);
+    return () => window.clearInterval(timer);
   }, [load]);
 
   const applyFilters = (event: React.FormEvent<HTMLFormElement>) => {

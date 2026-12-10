@@ -186,8 +186,17 @@ class NotesStore:
             return
         # 注意：这里按“B 链每一句 done”入队，不是按秒采样；`ts` 只把该句的
         # 发生时间精确到秒，所以同一秒里确实可能有两句，但不会把一秒拆成多条。
+        # 段 ID 只在一次后端进程内唯一，重启后又从 B-1 开始；如果直接拿
+        # `B-14` 当去重键，今天早先进程里的 B-14 会把重启后的 B-14 顶掉，
+        # 表现就是“有新的 done，但笔记条数一直不涨”。把段的起始时间一起
+        # 编进去，既保留同一句多次回调的去重，又不会跨进程撞车。
+        try:
+            stamp = int(float(seg.get("ts") or 0))
+        except (TypeError, ValueError):
+            stamp = 0
+        sid = str(seg.get("id") or "").strip()
         item = {
-            "segment_id": str(seg.get("id") or ""),
+            "segment_id": f"{sid}@{stamp}" if sid else str(stamp),
             "ts": _seconds_of(seg.get("ts")),
             "day": _day_of(seg.get("ts")),
             "src": src,
