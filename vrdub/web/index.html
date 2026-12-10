@@ -68,9 +68,29 @@
     </section>
   </main>
 
-  <section class="feed" id="feed">
-    <div class="feedHead"><span>事件流</span><span class="hint" id="feedHint">识别内容与延迟</span></div>
-    <div class="feedRows" id="feedRows"></div>
+  <section class="segs" id="segs">
+    <div class="segsHead">
+      <span class="title">实时句子</span>
+      <span class="count" id="segCount">0 句</span>
+      <span class="spacer"></span>
+      <span class="segFilter" id="segFilter">
+        <button class="chip on" data-f="all">全部</button>
+        <button class="chip" data-f="A">A</button>
+        <button class="chip" data-f="B">B</button>
+      </span>
+      <button class="chip" id="btnClearSegs" title="清空后端句子表（日志保留）">清空</button>
+    </div>
+    <div class="segsBody">
+      <table>
+        <thead><tr>
+          <th>时间</th><th>链</th><th>原文</th><th>译文</th>
+          <th class="num">识别<i>ms</i></th><th class="num">翻译<i>ms</i></th><th class="num">合成<i>ms</i></th>
+          <th class="num">句长<i>s</i></th><th class="num">实时率</th><th>备注</th>
+        </tr></thead>
+        <tbody id="segBody"></tbody>
+      </table>
+      <div class="segsEmpty" id="segsEmpty">还没有识别的句子——说话后这里会实时刷出</div>
+    </div>
   </section>
 </div>
 
