@@ -2,7 +2,7 @@
 r"""分人（说话人分离）真值表：不花钱、不碰麦克风，只验聚类、淘汰、起名与存档。
 
 跑法：
-  $env:PYTHONPATH="D:\vrc无言势;D:\vrc无言势\.pylibs"
+  $env:PYTHONPATH="D:\vrc无言势"
   python -m tests.test_speaker
 """
 import os

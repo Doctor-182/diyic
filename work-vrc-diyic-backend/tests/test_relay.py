@@ -2,7 +2,7 @@
 r"""子密钥网关真值表：认证 / 白名单 / 配额 / 原样转发 / SSE 不被攒包 / 运维接口。
 
 跑法（项目根）：
-    $env:PYTHONPATH="D:\vrc无言势;D:\vrc无言势\.pylibs"; $env:PYTHONIOENCODING="utf-8"
+    $env:PYTHONPATH="D:\vrc无言势"; $env:PYTHONIOENCODING="utf-8"
     python -m tests.test_relay
 """
 from __future__ import annotations

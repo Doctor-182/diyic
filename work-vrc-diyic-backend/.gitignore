@@ -16,10 +16,6 @@ build/
 __pycache__/
 *.py[cod]
 *.egg-info/
-.pylibs/
-_pylibs/
-_pylibs_ct2_*/
-_pylibs_cuda/
 _probe/
 
 # 本地模型权重（>1 GB，单独分发），GGUF（qwen17 / qwen06 / fun）由 tools/fetch_asr_models.py 下，不进仓库

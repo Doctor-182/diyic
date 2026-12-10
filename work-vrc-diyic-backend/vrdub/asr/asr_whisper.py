@@ -16,13 +16,13 @@
   1. device=auto 时先查显存，够（>= vram_min_mb）才上 GPU，否则直接用云端；
   2. 首次识别后自适应：一次超过 slow_ms 就自我降级，之后不再占用；
   3. 空闲 idle_s 自动卸载，把显存还给 VRChat。
-依赖放在 _pylibs / _pylibs_cuda，不污染系统环境。
+依赖用 pip 安装到当前 Python 环境；运行库 DLL 也从已安装的包目录里定位。
 """
 from __future__ import annotations
 
 import os
+import site
 import subprocess
-import sys
 import threading
 import time
 
@@ -30,8 +30,6 @@ import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DEFAULT_DIR = os.path.join(ROOT, "models", "anime-whisper-ct2-int8")
-LIB_DIR = os.path.join(ROOT, "_pylibs")
-CUDA_LIB = os.path.join(ROOT, "_pylibs_cuda")
 
 
 def free_vram_mb() -> int:
@@ -53,13 +51,11 @@ def free_vram_mb() -> int:
 class WhisperASR:
     """faster-whisper + CT2 int8。首次用到才载入（省常驻内存/显存）。"""
 
-    def __init__(self, log=None, model_dir=None, lib_dir=None, cuda_lib=None,
+    def __init__(self, log=None, model_dir=None,
                  device="auto", vram_min_mb=1300, threads=6, beam=1, slow_ms=2500.0):
         from vrdub.core import util
         self.log = log or util.log
         self.dir = model_dir or DEFAULT_DIR
-        self.lib = lib_dir or LIB_DIR
-        self.cuda = cuda_lib or CUDA_LIB
         self.want = str(device or "auto").lower()
         self.vram_min = int(vram_min_mb)
         self.threads = int(threads)
@@ -77,21 +73,31 @@ class WhisperASR:
         self._grace = 1                                # 头一次偏慢不算数（可能在和 VRChat 抢卡）
 
     # ---------------------------------------------------------------- 生命周期
-    def _ensure_path(self, device):
-        for d in (self.lib, self.cuda):
-            if os.path.isdir(d) and d not in sys.path:
-                sys.path.insert(0, d)
-        if device == "cuda" and os.path.isdir(self.cuda):
-            # ct2 需要 cublas/cudnn 的 DLL；add_dll_directory 的句柄要留着
-            for sub in (("nvidia", "cublas", "bin"), ("nvidia", "cudnn", "bin"),
-                        ("nvidia", "cuda_nvrtc", "bin")):
-                p = os.path.join(self.cuda, *sub)
-                if os.path.isdir(p):
-                    try:
-                        self._dll.append(os.add_dll_directory(p))
-                    except Exception:              # noqa: BLE001
-                        pass
-                    os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
+    def _ensure_cuda_dlls(self):
+        """把 pip 安装的 nvidia-* 运行库 DLL 目录加入搜索路径。
+
+        faster-whisper / CTranslate2 是可选依赖；如果用户用 pip 装了
+        nvidia-cublas-cu12、nvidia-cudnn-cu12、nvidia-cuda-nvrtc-cu12，
+        DLL 会在 site-packages/nvidia/*/bin 下，Windows 不会自动搜索这里。
+        """
+        roots = []
+        try:
+            roots.extend(site.getsitepackages())
+        except Exception:                              # noqa: BLE001
+            pass
+        seen = set()
+        for root in roots:
+            base = os.path.join(root, "nvidia")
+            for sub in ("cublas", "cudnn", "cuda_nvrtc"):
+                p = os.path.join(base, sub, "bin")
+                if p in seen or not os.path.isdir(p):
+                    continue
+                seen.add(p)
+                try:
+                    self._dll.append(os.add_dll_directory(p))
+                except Exception:                      # noqa: BLE001
+                    pass
+                os.environ["PATH"] = p + os.pathsep + os.environ.get("PATH", "")
 
     def _open(self, device, ctype):
         from faster_whisper import WhisperModel
@@ -125,7 +131,8 @@ class WhisperASR:
             else:
                 plan = [("cpu", "int8")]
             for dev, ctype in plan:
-                self._ensure_path(dev)
+                if dev == "cuda":
+                    self._ensure_cuda_dlls()
                 t0 = time.time()
                 try:
                     self._m = self._open(dev, ctype)

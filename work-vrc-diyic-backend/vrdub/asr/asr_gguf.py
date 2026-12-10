@@ -9,8 +9,8 @@ onnxruntime（见 asr.py 的 LocalASR），两套运行时互不相干。
 release 掉旧的，_lock 保证两个链线程不会同时各自载入一份。
 
 模型目录：cfg.asr_gguf_dir（空 = <程序目录>\models\asr）。
-CUDA 运行库：transcribe_cpp_native_cu12\_native 必须在 PATH 里（ggml-cuda.dll 用裸名
-LoadLibraryA("cublas64_12.dll") 找库，只认 PATH，不认 dll 自己所在目录）。
+CUDA 运行库：transcribe_cpp_native_cu12 由 pip 安装，运行时把它的 _native 目录
+放进 PATH（ggml-cuda.dll 用裸名 LoadLibraryA("cublas64_12.dll") 找库，只认 PATH）。
 """
 from __future__ import annotations
 
@@ -111,8 +111,7 @@ def fits(eid, free_mb=None):
 
 def native_dir() -> str:
     r"""transcribe_cpp_native_cu12\_native 的位置（找到就返回，找不到返回空串）。"""
-    cands = [os.path.join(_paths.ROOT, ".pylibs"), os.path.join(_paths.ROOT, "_pylibs"),
-             getattr(sys, "_MEIPASS", ""),          # PyInstaller onedir：_internal 就是它
+    cands = [getattr(sys, "_MEIPASS", ""),          # PyInstaller onedir：_internal 就是它
              _paths.ROOT]                           # 冻结时也可能直接摆在 exe 旁边
     for base in cands:
         if not base:
@@ -138,9 +137,8 @@ def _env_setup() -> bool:
       1. ggml-cuda.dll 用裸名 LoadLibraryA("cublas64_12.dll") 找库——**只认 PATH**，
          不认它自己所在的目录。所以必须把 native 目录前置进 PATH，否则报
          BackendError: backend error (status 8)。
-      2. 官方包靠 entry point（transcribe_cpp.native 组）发现 native 提供者，
-         而我们是把轮子直接摊进 .pylibs 的，没有 dist-info 就没有 entry point，
-         于是报 'could not locate the native transcribe library'。
+      2. 官方包靠 entry point（transcribe_cpp.native 组）发现 native 提供者；
+         开发态由 pip 安装的 dist-info 负责，冻结态由 PyInstaller 收集的包负责。
          用 TRANSCRIBE_LIBRARY 直接点名 dll 最稳，开发态与冻结态一个写法。
       3. 载入贵在「一个进程里的第一次」：1.7B 实测 52 s（从磁盘读 1.4 GB + 建上下文），
          同一进程内换走再换回来只要 4.5 s（页缓存热了）。驱动侧没有生成

@@ -5,7 +5,7 @@
 
 前后端分开启动：在 `work-vrc-diyic-backend` 目录设置 `PYTHONPATH`、`VRDUB_ROOT`、`PYTHONIOENCODING`、`PYTHONUNBUFFERED` 后执行 `python -m vrdub.app`，后端监听 `http://127.0.0.1:8899/`（具体命令见 `docs/004_快速使用.md`）；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
 
-> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`；也可以把依赖装进项目下的 `.pylibs\`，脚本会自动优先用它）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
+> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`，统一用 `pip install -r requirements.txt` 安装到当前 Python 环境）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
 > **用户数据在哪**：配置 `%LOCALAPPDATA%\VRDub\config\settings.json`、日志 `%LOCALAPPDATA%\VRDub\logs\`、截图与语料 `%LOCALAPPDATA%\VRDub\out\`。程序目录只读也能跑（装在 `C:\Program Files` 里不会丢配置），整个 `VRDub` 目录删掉等于恢复出厂。
 
@@ -509,7 +509,7 @@ out/                 评测报告、截图、录音、日志
 
 **仓库里有什么**：源码 `vrdub/`、脚本 `scripts/`、工具 `tools/`、真值表 `tests/`、文档 `docs/`、模型配置与词表、`pyproject.toml` / `requirements.txt` / `CHANGELOG.md`。提交只有 1.5 MB 量级。
 
-**仓库里没有什么**（`.gitignore` 挡住）：权重 `models/**/*.onnx|bin`、虚拟环境 `.pylibs/ _pylibs*/`、运行产物 `out/ dist/`、日志、以及**任何密钥**——`.env.local` 永不入库，模板是 `.env.example`。
+**仓库里没有什么**（`.gitignore` 挡住）：权重 `models/**/*.onnx|bin`、运行产物 `out/ dist/`、日志、以及**任何密钥**——`.env.local` 永不入库，模板是 `.env.example`。
 
 **别人拿到手怎么跑**：
 

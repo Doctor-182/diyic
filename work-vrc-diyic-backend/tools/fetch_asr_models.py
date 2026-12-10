@@ -1,34 +1,33 @@
 # -*- coding: utf-8 -*-
 r"""把 GGUF 识别档装到本机（换机器、或朋友那台机器第一次跑时用）。
 
-为什么不用 pip：transcribe_cpp 的 Windows/CUDA 运行库只在 GitHub Release 上有，
-PyPI 上没有 cublas 的 win 轮子；模型也不在 pip 里。所以这里手写一遍下载 + 解包。
+为什么运行库要用 pip：transcribe_cpp 的 Windows/CUDA 轮子只在 GitHub Release 上，
+PyPI 上没有 cublas 的 win 轮子；模型不在 pip 里，所以仍然由本脚本下载。
 
 用法（一律走项目根；Windows 上建议用 scripts\下载识别模型.bat）：
 
   python tools\fetch_asr_models.py --check        # 只检查，不下载（默认）
   python tools\fetch_asr_models.py --download     # 下三个 gguf → models\asr\
-  python tools\fetch_asr_models.py --runtime      # 下 transcribe_cpp 两个轮子 → .pylibs\
+  python tools\fetch_asr_models.py --runtime      # 用 pip 安装 transcribe_cpp 两个轮子
   python tools\fetch_asr_models.py --all          # 两样都做
 
 网络：国内直连 huggingface 会 reset，加 --proxy http://127.0.0.1:2080；
 或 --mirror https://hf-mirror.com（镜像不需要代理，但本项目实测 2.2 MB/s < 代理 10 MB/s）。
 
 体积账单：qwen17 1.41 GB + qwen06 0.79 GB + fun 0.83 GB = 3.03 GB；
-运行库两个轮子 248.7 MB，解包后 .pylibs 里约 1.03 GB。
+运行库两个轮子 248.7 MB，由 pip 装进当前 Python 环境。
 """
 import argparse
+import importlib.util
 import os
-import shutil
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
-import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS = os.path.join(ROOT, "models", "asr")
-PYLIBS = os.path.join(ROOT, ".pylibs")
 
 HF = "https://huggingface.co"
 GH = "https://github.com/handy-computer/transcribe.cpp/releases/download/v0.5.0"
@@ -89,7 +88,7 @@ def fetch(url, dst, proxy="", expect=0):
 
 def check():
     print("模型目录：%s" % MODELS)
-    print("运行库目录：%s" % PYLIBS)
+    print("运行库：pip 安装的 transcribe_cpp / transcribe_cpp_native_cu12")
     miss = []
     print("\n[GGUF 识别档]")
     for eid, repo, fn, approx in GGUF:
@@ -100,9 +99,13 @@ def check():
             print("  --   %-7s %-34s 缺（约 %d MB）" % (eid, fn, approx))
             miss.append(fn)
     print("\n[transcribe_cpp 运行库]")
-    okpkg = os.path.isfile(os.path.join(PYLIBS, "transcribe_cpp", "__init__.py"))
-    nat = os.path.join(PYLIBS, "transcribe_cpp_native_cu12", "_native")
-    oknat = os.path.isdir(nat)
+    spec_pkg = importlib.util.find_spec("transcribe_cpp")
+    spec_nat = importlib.util.find_spec("transcribe_cpp_native_cu12")
+    okpkg = spec_pkg is not None
+    nat = ""
+    if spec_nat is not None and spec_nat.submodule_search_locations:
+        nat = os.path.join(list(spec_nat.submodule_search_locations)[0], "_native")
+    oknat = bool(nat and os.path.isdir(nat))
     cublas = os.path.isfile(os.path.join(nat, "cublas64_12.dll")) if oknat else False
     print("  %s   transcribe_cpp（Python 包装）" % ("ok  " if okpkg else " -- "))
     print("  %s   _native（CUDA/Vulkan 后端 DLL，%s）"
@@ -135,23 +138,17 @@ def download_gguf(proxy="", mirror=""):
 
 
 def download_runtime(proxy=""):
-    os.makedirs(PYLIBS, exist_ok=True)
-    tmpdir = os.path.join(PYLIBS, "_wheels")
-    os.makedirs(tmpdir, exist_ok=True)
-    for whl in WHEELS:
-        dst = os.path.join(tmpdir, whl)
-        if not (os.path.isfile(dst) and os.path.getsize(dst) > 1024 * 1024):
-            url = "%s/%s" % (GH, whl)
-            print("[runtime] %s" % url)
-            try:
-                fetch(url, dst, proxy=proxy)
-            except (urllib.error.URLError, RuntimeError, OSError) as e:
-                print("    失败：%r" % (e,))
-                continue
-        print("  解包 %s" % whl)
-        with zipfile.ZipFile(dst) as z:
-            z.extractall(PYLIBS)          # 轮子就是 zip，直接摊进 .pylibs
-    print("运行库解包完成：%s" % PYLIBS)
+    """用 pip 安装 transcribe_cpp 的两个 Windows 轮子。
+
+    轮子不在 PyPI，所以把 GitHub Release 的直链交给 pip；这样依赖仍然由
+    pip 统一管理，但不会污染项目目录。
+    """
+    urls = ["%s/%s" % (GH, whl) for whl in WHEELS]
+    cmd = [sys.executable, "-m", "pip", "install", "--upgrade"] + urls
+    print("[runtime] pip install transcribe_cpp")
+    if proxy:
+        cmd += ["--proxy", proxy]
+    subprocess.check_call(cmd)
 
 
 def main():

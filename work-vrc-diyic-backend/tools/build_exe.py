@@ -19,6 +19,7 @@ r"""把源码打成 Windows 程序目录（PyInstaller onedir），并补齐模�
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import os
 import shutil
@@ -119,7 +120,6 @@ def run_pyinstaller() -> None:
         "--workpath", BUILD,
         "--specpath", BUILD,
         "--paths", ROOT,
-        "--paths", os.path.join(ROOT, ".pylibs"),
         "--collect-all", "rapidocr_onnxruntime",
         "--icon", os.path.join(ROOT, "packaging", "vrdub.ico"),
         "--version-file", version_file(),
@@ -162,14 +162,20 @@ def copy_asr_runtime() -> None:
     默认不装 —— 加一起 4 GB，安装包会从 264 MB 涨到 1.5 GB 以上。
     需要「朋友那台机器不联网也能用 Qwen3-ASR」时才加 --with-gguf。
 
-    运行库必须放进 _internal（冻结后它就是 sys.path 的一员，import 找得到）：
+    运行库是 pip 安装的包，构建时复制进 _internal（冻结后它就是 sys.path 的一员）：
     transcribe_cpp 用 ctypes 加载 _native 里的 dll，且 ggml-cuda.dll 只认 PATH，
     所以 asr_gguf._env_setup() 会把该目录前置进 PATH。
     """
-    src_pkg = os.path.join(ROOT, ".pylibs", "transcribe_cpp")
-    src_nat = os.path.join(ROOT, ".pylibs", "transcribe_cpp_native_cu12")
+    def package_dir(name: str) -> str:
+        spec = importlib.util.find_spec(name)
+        if spec is None or not spec.submodule_search_locations:
+            raise SystemExit("缺 %s；先执行 python -m pip install %s" % (name, name))
+        return list(spec.submodule_search_locations)[0]
+
+    src_pkg = package_dir("transcribe_cpp")
+    src_nat = package_dir("transcribe_cpp_native_cu12")
     if not (os.path.isdir(src_pkg) and os.path.isdir(src_nat)):
-        raise SystemExit("缺 transcribe_cpp 运行库（先跑 tools/fetch_asr_models.py --runtime）")
+        raise SystemExit("transcribe_cpp 包目录不完整；先执行 python -m pip install transcribe_cpp transcribe_cpp_native_cu12")
     internal = os.path.join(APP_DIR, "_internal")
     os.makedirs(internal, exist_ok=True)
     n = 0

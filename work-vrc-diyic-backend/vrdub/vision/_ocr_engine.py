@@ -22,7 +22,6 @@ from __future__ import annotations
 import math
 import os
 import re
-import sys
 import time
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -31,35 +30,17 @@ import numpy as np
 from vrdub.core import paths as _paths
 
 # ---------------------------------------------------------------- 依赖路径
-# 第三方库目录：环境变量 > 程序目录下的 .pylibs > 已安装（import 能找到就算）
-def _pylib_dirs() -> list:
-    dirs = []
-    env = os.environ.get("VRDUB_PYLIBS") or ""
-    if env:
-        dirs.append(env)
-    dirs.append(os.path.join(_paths.ROOT, ".pylibs"))
-    dirs.append(os.path.join(_paths.ROOT, "_pylibs"))
-    return [d for d in dirs if d]
+def _installed_model_dir() -> str:
+    """返回 pip 安装的 rapidocr_onnxruntime 自带模型目录（没有就返回空串）。
 
-
-PYLIBS_CANDIDATES = tuple(_pylib_dirs())
-
-
-def ensure_pylibs() -> str:
-    """把第三方库目录塞进 sys.path（Lead 的进程不一定带 PYTHONPATH）。"""
-    for cand in PYLIBS_CANDIDATES:
-        if cand and os.path.isdir(cand) and cand not in sys.path:
-            sys.path.insert(0, cand)
+    这里只认“已经 pip 安装”的包；项目自己的模型仍然优先放在 models/ocr/ 下。
+    """
     try:
-        import rapidocr_onnxruntime  # noqa: F401
-    except Exception:
-        for cand in PYLIBS_CANDIDATES:
-            if cand and cand not in sys.path:
-                sys.path.append(cand)
-        import rapidocr_onnxruntime  # noqa: F401
-    import rapidocr_onnxruntime as _r
-
-    return os.path.dirname(os.path.dirname(os.path.abspath(_r.__file__)))
+        import rapidocr_onnxruntime as _r
+    except Exception:                                  # noqa: BLE001
+        return ""
+    p = os.path.join(os.path.dirname(os.path.abspath(_r.__file__)), "models")
+    return p if os.path.isdir(p) else ""
 
 
 # ---------------------------------------------------------------- 默认模型
@@ -69,9 +50,10 @@ def _pick(*rels: str) -> str:
         p = os.path.join(_paths.ROOT, rel)
         if os.path.isfile(p):
             return p
-    for d in _pylib_dirs():
+    pkg_models = _installed_model_dir()
+    if pkg_models:
         for rel in rels:
-            p = os.path.join(d, rel)
+            p = os.path.join(pkg_models, os.path.basename(rel))
             if os.path.isfile(p):
                 return p
     return os.path.join(_paths.ROOT, rels[0])
@@ -200,8 +182,7 @@ def fingerprint(text: str) -> str:
 
 # ---------------------------------------------------------------- det / rec 子类
 def _build_classes():
-    """惰性构造子类（import 早了就吃不到 sys.path 的改动）。"""
-    ensure_pylibs()
+    """惰性构造子类；此时 pip 依赖已经由 Python 的 import 系统解析。"""
     from rapidocr_onnxruntime.ch_ppocr_det import TextDetector
     from rapidocr_onnxruntime.ch_ppocr_det.utils import DBPostProcess, DetPreProcess
     from rapidocr_onnxruntime.ch_ppocr_rec import TextRecognizer
