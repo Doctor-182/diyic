@@ -5,3 +5,5 @@ rapidocr-onnxruntime==1.4.4
 opencv-python>=4.10
 Pillow==13.0.0
 PyYAML==6.0.3
+fastapi==0.166.0
+uvicorn==0.56.0

@@ -5,7 +5,7 @@
 
 前后端分开启动：在 `work-vrc-diyic-backend` 目录设置 `PYTHONPATH`、`VRDUB_ROOT`、`PYTHONIOENCODING`、`PYTHONUNBUFFERED` 后执行 `python -m vrdub.app`，后端监听 `http://127.0.0.1:8899/`（具体命令见 `docs/004_快速使用.md`）；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
 
-> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML`（锁版本见 `requirements.txt`；也可以把依赖装进项目下的 `.pylibs\`，脚本会自动优先用它）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
+> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`；也可以把依赖装进项目下的 `.pylibs\`，脚本会自动优先用它）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
 > **用户数据在哪**：配置 `%LOCALAPPDATA%\VRDub\config\settings.json`、日志 `%LOCALAPPDATA%\VRDub\logs\`、截图与语料 `%LOCALAPPDATA%\VRDub\out\`。程序目录只读也能跑（装在 `C:\Program Files` 里不会丢配置），整个 `VRDub` 目录删掉等于恢复出厂。
 
@@ -21,7 +21,7 @@ vrdub/            程序本体（一个包，一条进程起全部）
   asr/            识别：本地 SenseVoice / 云端 qwen-audio / anime-whisper 备选
   text/ tts/      翻译（流式子句）与合成（套餐 tts-plus，克隆音色 t3）
   vision/         C 链：GDI 截屏 → PP-OCRv4 双模型路由
-  runtime/        标准库 HTTP + SSE、子进程入口、热键、OSC
+  runtime/        FastAPI + Uvicorn + SSE、热键、OSC
 work-vrc-diyic-frontend/
   shadcn-web/     控制台（`Next.js` + `React` + `shadcn/ui`，需构建）
 scripts/          评测/打包脚本（_env.bat 统一探测解释器）
@@ -569,7 +569,7 @@ cd ..\work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 | 装在哪 | `%LOCALAPPDATA%\Programs\VRDub`（默认，可选） |
 | 用户数据 | `%LOCALAPPDATA%\VRDub\`，卸载时问一句要不要一起删 |
 
-**安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 7 个依赖）、`models\` 里识别的 8 个权重、图标与版本资源。新版前端不随安装包分发，朋友需要另外拿到 `work-vrc-diyic-frontend/shadcn-web` 并执行 `npm install && npm run build`。
+**安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 9 个依赖）、`models\` 里识别的 8 个权重、图标与版本资源。新版前端不随安装包分发，朋友需要另外拿到 `work-vrc-diyic-frontend/shadcn-web` 并执行 `npm install && npm run build`。
 
 **安装包里没有什么**：任何密钥。装完第一次开要填一次 key（前端控制台底部「密钥」卡，粘贴 + 保存 → 自动写进 `%LOCALAPPDATA%\VRDub\config\.env.local` 并当场自检 HTTP 200）。
 
