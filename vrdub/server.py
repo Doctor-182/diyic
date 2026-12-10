@@ -38,6 +38,32 @@ def _safe_child(base: str, rel: str):
     return None
 
 
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _host_allowed(host_header) -> bool:
+    """Host 必须是本机回环（挡 DNS rebinding：恶意域名解析到 127.0.0.1）。"""
+    h = (host_header or "").strip()
+    if h.startswith("["):                      # [::1]:port
+        h = h[1:h.find("]")] if "]" in h else h
+    else:
+        h = h.split(":")[0]
+    return h.lower() in _LOCAL_HOSTS
+
+
+def _origin_allowed(origin_header) -> bool:
+    """POST 的 Origin 若存在必须是本机（挡跨站 CSRF）；无 Origin 的本机客户端放行
+    （Host 校验已挡 rebinding，非浏览器本机进程视为可信）。"""
+    if not origin_header:
+        return True
+    from urllib.parse import urlparse
+    try:
+        oh = (urlparse(origin_header).hostname or "").lower()
+    except Exception:
+        return False
+    return oh in _LOCAL_HOSTS
+
+
 class H(BaseHTTPRequestHandler):
     app = None
     protocol_version = "HTTP/1.1"
@@ -85,6 +111,8 @@ class H(BaseHTTPRequestHandler):
     # ---------------------------------------------------------------- GET
     def do_GET(self):
         path = self.path.split("?")[0]
+        if not _host_allowed(self.headers.get("Host")):
+            return self._json({"ok": False, "err": "forbidden host"}, 403)
         try:
             if path == "/api/state":
                 # 小窗口轮询时会带 ?win=ball&pid=1234：它自己报到，后端才知道它活着
@@ -177,6 +205,10 @@ class H(BaseHTTPRequestHandler):
     # ---------------------------------------------------------------- POST
     def do_POST(self):
         path = self.path.split("?")[0]
+        if not _host_allowed(self.headers.get("Host")):
+            return self._json({"ok": False, "err": "forbidden host"}, 403)
+        if not _origin_allowed(self.headers.get("Origin")):
+            return self._json({"ok": False, "err": "forbidden origin"}, 403)
         body = self._body()
         try:
             if path == "/api/cfg":

@@ -38,5 +38,30 @@ class TestSafeChild(unittest.TestCase):
         self.assertIsNone(server._safe_child(self.base, "..\\..\\secret.txt"))
 
 
+class TestHostOriginGuard(unittest.TestCase):
+    def test_host_allowed(self):
+        self.assertTrue(server._host_allowed("127.0.0.1:8899"))
+        self.assertTrue(server._host_allowed("localhost:8899"))
+        self.assertTrue(server._host_allowed("[::1]:8899"))
+        self.assertTrue(server._host_allowed("127.0.0.1"))
+
+    def test_host_rejects_rebinding(self):
+        self.assertFalse(server._host_allowed("evil.com"))
+        self.assertFalse(server._host_allowed("evil.com:8899"))
+        self.assertFalse(server._host_allowed(""))
+
+    def test_origin_absent_allowed(self):
+        self.assertTrue(server._origin_allowed(None))
+        self.assertTrue(server._origin_allowed(""))
+
+    def test_origin_local_allowed(self):
+        self.assertTrue(server._origin_allowed("http://127.0.0.1:8899"))
+        self.assertTrue(server._origin_allowed("http://localhost:8899"))
+
+    def test_origin_cross_site_rejected(self):
+        self.assertFalse(server._origin_allowed("https://evil.com"))
+        self.assertFalse(server._origin_allowed("http://evil.com:8899"))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
