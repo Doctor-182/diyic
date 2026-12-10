@@ -1,0 +1,120 @@
+/* VRDUB 控制台 · 新前端（批次 4 重写）
+   方向：游戏浮层感 —— 深色、极简边框、大字幕优先、低干扰。
+   纯 CSS，无框架，无构建。 */
+:root {
+  --bg: #0b0f16;
+  --panel: #121824;
+  --panel2: #182030;
+  --line: #243044;
+  --text: #e8eef7;
+  --muted: #8795ab;
+  --dim: #5c6a80;
+  --a: #22d3ee;      /* A 链 青 */
+  --b: #a78bfa;      /* B 链 紫 */
+  --ok: #34d399;
+  --warn: #fbbf24;
+  --err: #f87171;
+  --radius: 12px;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--bg); color: var(--text);
+  font: 14px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+button, select, input { font: inherit; color: inherit; }
+select, input[type=text], input[type=number] {
+  background: var(--panel2); border: 1px solid var(--line); color: var(--text);
+  border-radius: 8px; padding: 6px 10px; outline: none;
+}
+select:focus, input:focus { border-color: var(--a); }
+button { cursor: pointer; border: 1px solid var(--line); background: var(--panel2);
+  border-radius: 8px; padding: 6px 12px; }
+button:hover { border-color: var(--a); }
+
+#app { display: flex; flex-direction: column; min-height: 100%; }
+
+/* ---------- 顶栏 ---------- */
+.top { display: flex; align-items: center; gap: 12px; padding: 10px 16px;
+  border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
+.status { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--dim); }
+.dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+.dot.off { background: var(--err); }
+.lat { color: var(--muted); font-variant-numeric: tabular-nums; }
+.lat b { color: var(--text); }
+.spacer { flex: 1; }
+.chip { padding: 6px 14px; border-radius: 999px; }
+.chip.on { background: rgba(34,211,238,.14); border-color: var(--a); color: var(--a); }
+.chip.off { background: rgba(248,113,113,.12); border-color: var(--err); color: var(--err); }
+.chip.primary { background: var(--a); color: #04121a; border-color: var(--a); font-weight: 600; }
+.chip.primary.stop { background: var(--err); border-color: var(--err); color: #1a0606; }
+.icon { padding: 6px 10px; }
+
+/* ---------- 运行层（主屏） ---------- */
+.run { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 16px; }
+@media (max-width: 860px) { .run { grid-template-columns: 1fr; } }
+.lane { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.laneHead { display: flex; align-items: center; gap: 10px; }
+.tag { font-weight: 600; letter-spacing: .3px; }
+.lane[data-lane=A] .tag { color: var(--a); }
+.lane[data-lane=B] .tag { color: var(--b); }
+.laneHead .hint { color: var(--dim); font-size: 12px; }
+.laneHead .spacer { flex: 1; }
+
+/* 开关 */
+.sw { position: relative; width: 44px; height: 24px; }
+.sw input { opacity: 0; width: 0; height: 0; }
+.sw i { position: absolute; inset: 0; background: var(--panel2); border: 1px solid var(--line);
+  border-radius: 999px; transition: .15s; }
+.sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 18px; height: 18px;
+  border-radius: 50%; background: var(--dim); transition: .15s; }
+.sw input:checked + i { background: rgba(34,211,238,.2); border-color: var(--a); }
+.sw input:checked + i::after { transform: translateX(20px); background: var(--a); }
+
+/* 语向 */
+.langs { display: flex; align-items: center; gap: 10px; }
+.langs .arrow { color: var(--dim); }
+.langs select { flex: 1; }
+
+/* 电平 */
+.meter { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.meter .bar { flex: 1; height: 8px; background: var(--panel2); border-radius: 999px; overflow: hidden; }
+.meter .bar i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, var(--a), var(--ok)); }
+.lane[data-lane=B] .meter .bar i { background: linear-gradient(90deg, var(--b), var(--ok)); }
+.meter b { color: var(--text); font-variant-numeric: tabular-nums; min-width: 62px; text-align: right; }
+
+/* 字幕（大字幕优先） */
+.sub { background: var(--panel2); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 16px; min-height: 92px; display: flex; flex-direction: column; gap: 6px; justify-content: center; }
+.sub .src { color: var(--muted); font-size: 15px; }
+.sub .dst { color: var(--text); font-size: 22px; font-weight: 600; line-height: 1.35; }
+.sub.empty .dst { color: var(--dim); font-weight: 400; }
+.sub .meta { color: var(--dim); font-size: 11px; }
+
+/* ---------- 设置抽屉 ---------- */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 92vw);
+  background: var(--panel); border-left: 1px solid var(--line); z-index: 20;
+  display: flex; flex-direction: column; transform: translateX(100%); transition: transform .18s ease; }
+.drawer.open { transform: translateX(0); }
+.drawerHead { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 6px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.tab { padding: 5px 12px; border-radius: 999px; color: var(--muted); }
+.tab.on { background: rgba(34,211,238,.14); border-color: var(--a); color: var(--a); }
+.drawerBody { flex: 1; overflow: auto; padding: 14px 16px; }
+.pane { display: none; flex-direction: column; gap: 12px; }
+.pane.on { display: flex; }
+.row { display: flex; align-items: center; gap: 10px; }
+.row > label { color: var(--muted); min-width: 96px; }
+.row > select, .row > input { flex: 1; }
+.row .val { color: var(--text); font-variant-numeric: tabular-nums; min-width: 48px; text-align: right; }
+.secTitle { color: var(--dim); font-size: 12px; letter-spacing: .5px; margin-top: 4px; }
+.logs { font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--panel2);
+  border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; max-height: 300px; overflow: auto; }
+.logs .lv-warn { color: var(--warn); }
+.logs .lv-err { color: var(--err); }
+.note { color: var(--dim); font-size: 12px; }
+.mask { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 15; display: none; }
+.mask.on { display: block; }
