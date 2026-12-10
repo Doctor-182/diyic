@@ -118,3 +118,26 @@ def describe() -> dict:
 
 def has_settings() -> bool:
     return os.path.exists(SETTINGS)
+
+
+def ascii_dir(name: str = "") -> str:
+    """返回一个保证纯 ASCII 的工作目录（批次 3.4）。
+
+    espeak-ng 等 C 库只吃 ANSI 路径，中文路径会乱码甚至退出进程。HOME 在中文用户名
+    机器上也是非 ASCII（C:\\Users\\中文名\\AppData\\...），所以不能假定 HOME 可用。
+    优先 HOME（若纯 ASCII），否则退到 ASCII 的公共目录（ProgramData 等）。
+    name 非空时返回其下的子目录并建好。
+    """
+    cands = [HOME,
+             os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "VRDub"),
+             os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "Temp", "VRDub")]
+    for base in cands:
+        if base and all(ord(c) < 128 for c in base):
+            d = os.path.join(base, name) if name else base
+            try:
+                os.makedirs(d, exist_ok=True)
+                return d
+            except OSError:
+                continue
+    import tempfile
+    return tempfile.mkdtemp(prefix="vrdub_ascii_")

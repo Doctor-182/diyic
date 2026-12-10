@@ -35,7 +35,7 @@ def espeak_dir() -> str:
     import shutil
     import piper as _p
     src = os.path.join(os.path.dirname(os.path.abspath(_p.__file__)), "espeak-ng-data")
-    dst = os.path.join(paths.HOME, "espeak-ng-data")
+    dst = paths.ascii_dir("espeak-ng-data")   # 保证纯 ASCII（中文用户名机器 HOME 也非 ASCII）
     try:
         need = (not os.path.isfile(os.path.join(dst, "phontab")))
         if not need:
@@ -44,7 +44,7 @@ def espeak_dir() -> str:
             except Exception:                             # noqa: BLE001
                 need = True
         if need:
-            os.makedirs(paths.HOME, exist_ok=True)
+            os.makedirs(dst, exist_ok=True)
             if os.path.isdir(dst):
                 shutil.rmtree(dst, ignore_errors=True)
             shutil.copytree(src, dst)
