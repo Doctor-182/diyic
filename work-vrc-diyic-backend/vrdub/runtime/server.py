@@ -54,8 +54,14 @@ from vrdub.core import version
 # 端口默认 8899；VRDUB_PORT 只用于测试/临时换端口，正常运行保持固定。
 PORT = int(os.environ.get("VRDUB_PORT") or 8899)
 
-# 文档页、OpenAPI 页全部关闭：这些不是业务接口，关闭后路径集合和旧版一致。
-_api = FastAPI(title="VRDub API", docs_url=None, redoc_url=None, openapi_url=None)
+# Swagger/ReDoc 页面关闭，但保留只读的 OpenAPI JSON：前端“接口调试”页
+# 会读取它自动发现后端新增的路由，避免手写接口清单和后端脱节。
+_api = FastAPI(
+    title="VRDub API",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url="/api/openapi.json",
+)
 
 # 业务对象由 Server.start() 注入；同一个进程只允许一个 App 实例。
 _APP = None

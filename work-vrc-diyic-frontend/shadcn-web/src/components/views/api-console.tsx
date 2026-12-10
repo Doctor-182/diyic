@@ -25,8 +25,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { ENDPOINTS, type Endpoint } from "@/lib/endpoints";
-import { apiUrl, openApiDoc } from "@/lib/api";
+import { ENDPOINTS, mergeOpenApiEndpoints, type Endpoint } from "@/lib/endpoints";
+import { apiUrl, getOpenApi, openApiDoc } from "@/lib/api";
 
 interface ResultState {
   status: number;
@@ -35,11 +35,13 @@ interface ResultState {
   image?: string;
 }
 
-const GROUPS = ["全部", "状态", "链路", "声音", "音色", "屏幕", "运维"] as const;
+const GROUPS = ["全部", "状态", "链路", "声音", "音色", "屏幕", "笔记", "运维"] as const;
 
 export function ApiConsoleView() {
   const [group, setGroup] = React.useState<(typeof GROUPS)[number]>("全部");
   const [query, setQuery] = React.useState("");
+  const [library, setLibrary] = React.useState<Endpoint[]>(ENDPOINTS);
+  const [syncError, setSyncError] = React.useState("");
   const [selected, setSelected] = React.useState<Endpoint>(ENDPOINTS[0]);
   const [body, setBody] = React.useState(ENDPOINTS[0].sample || "{}");
   const [result, setResult] = React.useState<ResultState | null>(null);
@@ -47,9 +49,24 @@ export function ApiConsoleView() {
   const [sseRows, setSseRows] = React.useState<string[]>([]);
   const [error, setError] = React.useState("");
 
+  React.useEffect(() => {
+    let alive = true;
+    void getOpenApi()
+      .then((document) => {
+        if (alive) setLibrary(mergeOpenApiEndpoints(document));
+      })
+      .catch(() => {
+        // OpenAPI 不可用时继续用人工清单；不要让接口调试页整体打不开。
+        if (alive) setSyncError("未能读取后端 OpenAPI，当前显示的是内置接口清单");
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   const endpoints = React.useMemo(
     () =>
-      ENDPOINTS.filter((endpoint) => {
+      library.filter((endpoint) => {
         const inGroup = group === "全部" || endpoint.group === group;
         const keyword = query.trim().toLowerCase();
         const inSearch =
@@ -59,7 +76,7 @@ export function ApiConsoleView() {
           endpoint.description.toLowerCase().includes(keyword);
         return inGroup && inSearch;
       }),
-    [group, query],
+    [group, library, query],
   );
 
   const choose = (endpoint: Endpoint) => {
@@ -70,12 +87,17 @@ export function ApiConsoleView() {
     setError("");
   };
 
+  const targetPath = selected.requestPath || selected.path;
+  // api.ts 的 API_BASE 已经指到 `/api/backend`，这里要把展示用的 `/api/...`
+  // 去掉前缀再交给代理；否则会转发成后端不存在的 `/api/api/...`。
+  const backendPath = targetPath.replace(/^\/api(?=\/|$)/, "");
+
   const curl = React.useMemo(() => {
-    const url = `http://127.0.0.1:8899${selected.path}`;
-    if (selected.method === "GET") return `curl.exe -s "${url}"`;
+    const url = `http://127.0.0.1:8899${targetPath}`;
+    if (selected.method === "GET" || selected.method === "HEAD") return `curl.exe -s "${url}"`;
     const compact = body.replace(/\s+/g, " ");
-    return `curl.exe -s -X POST "${url}" -H "Content-Type: application/json" -d "${compact.replaceAll('"', '\\"')}"`;
-  }, [body, selected]);
+    return `curl.exe -s -X ${selected.method} "${url}" -H "Content-Type: application/json" -d "${compact.replaceAll('"', '\\"')}"`;
+  }, [body, selected, targetPath]);
 
   const send = async () => {
     setLoading(true);
@@ -85,7 +107,8 @@ export function ApiConsoleView() {
     const started = performance.now();
     try {
       const options: RequestInit = { method: selected.method, cache: "no-store" };
-      if (selected.method === "POST") {
+      const hasBody = ["POST", "PUT", "PATCH", "DELETE"].includes(selected.method);
+      if (hasBody) {
         if (body.trim()) {
           try {
             JSON.parse(body);
@@ -96,7 +119,7 @@ export function ApiConsoleView() {
           options.headers = { "Content-Type": "application/json" };
         }
       }
-      const response = await fetch(apiUrl(selected.path), options);
+      const response = await fetch(apiUrl(backendPath), options);
       const ms = Math.round(performance.now() - started);
       if (selected.path === "/api/ocr/crop" && response.ok) {
         const blob = await response.blob();
@@ -121,7 +144,7 @@ export function ApiConsoleView() {
   const listenEvents = () => {
     setSseRows([]);
     setError("");
-    const source = new EventSource(apiUrl("/api/events"));
+    const source = new EventSource(apiUrl("/events"));
     let count = 0;
     source.onmessage = (event) => {
       count += 1;
@@ -142,14 +165,20 @@ export function ApiConsoleView() {
       <PageHeader
         eyebrow="接口调试"
         title="不用离开页面，就能把后端接口跑一遍"
-        description={`共 ${ENDPOINTS.length} 个接口。请求由 Next.js 服务端转发到 127.0.0.1:8899，浏览器不会遇到跨域问题。`}
+        description={`共 ${library.length} 个接口，启动时从后端 OpenAPI 自动同步。请求由 Next.js 服务端转发到 127.0.0.1:8899，浏览器不会遇到跨域问题。`}
         actions={
           <Button variant="outline" onClick={() => window.open(openApiDoc(), "_blank", "noopener,noreferrer")}>
             <ExternalLink />
-            打开在线文档
+            查看 OpenAPI
           </Button>
         }
       />
+
+      {syncError ? (
+        <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs leading-5 text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-200">
+          {syncError}
+        </p>
+      ) : null}
 
       <div className="grid gap-4 xl:grid-cols-[22rem_1fr]">
         <Panel contentClassName="p-0" className="overflow-hidden">
@@ -229,7 +258,7 @@ export function ApiConsoleView() {
                 {selected.warn}
               </p>
             ) : null}
-            {selected.method === "POST" ? (
+            {["POST", "PUT", "PATCH", "DELETE"].includes(selected.method) ? (
               <div className="space-y-3">
                 <Field label="请求体" hint="JSON，可直接编辑">
                   <Textarea
@@ -270,7 +299,7 @@ export function ApiConsoleView() {
             )}
             <div className="mt-3 flex items-center gap-2 rounded-lg bg-muted/40 px-2.5 py-2 font-mono text-[11px] text-muted-foreground">
               <TerminalSquare className="size-3.5 shrink-0" />
-              <span className="truncate">{apiUrl(selected.path)}</span>
+              <span className="truncate">{apiUrl(backendPath)}</span>
             </div>
           </Panel>
 
@@ -337,20 +366,20 @@ export function ApiConsoleView() {
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-xl border p-3">
             <p className="text-xs text-muted-foreground">接口总数</p>
-            <p className="mt-1 text-2xl font-semibold">{ENDPOINTS.length}</p>
+            <p className="mt-1 text-2xl font-semibold">{library.length}</p>
           </div>
           <div className="rounded-xl border p-3">
             <p className="text-xs text-muted-foreground">GET</p>
-            <p className="mt-1 text-2xl font-semibold">{ENDPOINTS.filter((item) => item.method === "GET").length}</p>
+            <p className="mt-1 text-2xl font-semibold">{library.filter((item) => item.method === "GET").length}</p>
           </div>
           <div className="rounded-xl border p-3">
             <p className="text-xs text-muted-foreground">POST</p>
-            <p className="mt-1 text-2xl font-semibold">{ENDPOINTS.filter((item) => item.method === "POST").length}</p>
+            <p className="mt-1 text-2xl font-semibold">{library.filter((item) => item.method === "POST").length}</p>
           </div>
         </div>
         <div className="mt-4 flex items-start gap-2 rounded-lg bg-muted/40 p-3 text-xs leading-5 text-muted-foreground">
           <Braces className="mt-0.5 size-3.5 shrink-0" />
-          <p>接口定义来自后端当前路由；如果新增接口，请同步更新 src/lib/endpoints.ts。完整 OpenAPI 文档位于 frontend/openapi/。</p>
+          <p>接口清单启动时从 <code>/api/openapi.json</code> 自动同步；内置的中文说明和示例仍来自 <code>src/lib/endpoints.ts</code>，后端删改接口后刷新页面即可。</p>
         </div>
       </Panel>
     </div>

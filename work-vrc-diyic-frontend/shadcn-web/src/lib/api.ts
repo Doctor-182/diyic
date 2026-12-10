@@ -13,6 +13,7 @@ import type {
   NotesSettingsResponse,
   VoiceCloneResponse,
 } from "@/lib/types";
+import type { OpenApiDocument } from "@/lib/endpoints";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/backend";
 
@@ -74,6 +75,10 @@ export function getDevices(): Promise<Devices> {
 
 export function getMetrics(): Promise<Metrics> {
   return request<Metrics>("/metrics");
+}
+
+export function getOpenApi(): Promise<OpenApiDocument> {
+  return request<OpenApiDocument>("/openapi.json");
 }
 
 export function getVoiceClone(): Promise<VoiceCloneResponse> {
@@ -333,5 +338,5 @@ export function quitBackend(): Promise<ApiResult> {
 
 export function openApiDoc(): string {
   const base = API_BASE.replace(/\/$/, "");
-  return base.startsWith("http") ? `${base}/docs` : apiUrl("/docs");
+  return base.startsWith("http") ? `${base}/api/openapi.json` : apiUrl("/openapi.json");
 }

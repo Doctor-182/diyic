@@ -1,9 +1,15 @@
-// 这个文件是接口调试页的数据源，按功能分组列出后端全部 HTTP 接口和可直接发送的示例请求体。
+// 这个文件是接口调试页的数据源：既保留人工写的中文说明和示例，也能读取
+// 后端 FastAPI 自动生成的 OpenAPI 描述，把新增或删除的接口同步进来。
+export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
+export type EndpointGroup = "状态" | "链路" | "声音" | "音色" | "屏幕" | "笔记" | "运维";
+
 export interface Endpoint {
-  method: "GET" | "POST";
+  method: HttpMethod;
   path: string;
+  /** 路径里有 `{note_id}` 这类占位符时，发请求前替换成示例值。 */
+  requestPath?: string;
   label: string;
-  group: "状态" | "链路" | "声音" | "音色" | "屏幕" | "笔记" | "运维";
+  group: EndpointGroup;
   description: string;
   sample?: string;
   warn?: string;
@@ -224,17 +230,19 @@ export const ENDPOINTS: Endpoint[] = [
   },
   {
     method: "GET",
-    path: "/api/notes/1",
+    path: "/api/notes/{note_id}",
+    requestPath: "/api/notes/1",
     label: "笔记详情",
     group: "笔记",
-    description: "读取 1 号笔记的消息和图片元数据。",
+    description: "读取指定笔记的消息、图片元数据、标签和备注；路径参数示例值为 1。",
   },
   {
     method: "GET",
-    path: "/api/notes/image/1",
+    path: "/api/notes/image/{image_id}",
+    requestPath: "/api/notes/image/1",
     label: "笔记图片",
     group: "笔记",
-    description: "读取 1 号图片的原始字节。",
+    description: "读取指定图片的原始字节；路径参数示例值为 1。",
   },
   {
     method: "POST",
@@ -328,3 +336,121 @@ export const ENDPOINTS: Endpoint[] = [
     warn: "会真的退出后端，VRChat 会立刻失去翻译。",
   },
 ];
+
+interface OpenApiOperation {
+  summary?: string;
+  description?: string;
+  requestBody?: {
+    content?: Record<string, { schema?: unknown }>;
+  };
+}
+
+export interface OpenApiDocument {
+  paths?: Record<string, Record<string, OpenApiOperation>>;
+}
+
+const OPENAPI_METHODS: HttpMethod[] = [
+  "GET",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "HEAD",
+  "OPTIONS",
+];
+
+// 把 `/api/notes/{note_id}` 和手写的 `/api/notes/1` 归一成同一个键，
+// 这样动态接口不会和已有的人工说明重复出现。
+function normalizePath(path: string): string {
+  return path
+    .replace(/\{[^}]+\}/g, "1")
+    .replace(/\/\d+(?=\/|$)/g, "/1");
+}
+
+function endpointKey(method: string, path: string): string {
+  return `${method.toUpperCase()} ${normalizePath(path)}`;
+}
+
+export function inferEndpointGroup(path: string): EndpointGroup {
+  if (path.includes("/notes")) return "笔记";
+  if (path.includes("/ocr")) return "屏幕";
+  if (path.includes("/voice") || path.includes("/tts")) return "音色";
+  if (path.includes("/mic") || path.includes("/audio") || path.includes("/device")) return "声音";
+  if (path.includes("/chain") || path.includes("/inject") || path.includes("/text_send")
+      || path.includes("/clear")) return "链路";
+  if (path.includes("/stack") || path.includes("/env") || path.includes("/quit")
+      || path.includes("/clientlog") || path.includes("/openapi")) return "运维";
+  return "状态";
+}
+
+// 从 JSON Schema 递归取一个能直接填进请求框的示例；FastAPI 没声明 body
+// 时返回空对象，页面仍然可以让用户手动补 JSON。
+function schemaExample(schema: unknown): unknown {
+  if (!schema || typeof schema !== "object") return "...";
+  const row = schema as Record<string, unknown>;
+  if (row.example !== undefined) return row.example;
+  if (row.default !== undefined) return row.default;
+  if (Array.isArray(row.enum) && row.enum.length) return row.enum[0];
+  const type = String(row.type || "");
+  if (type === "object") {
+    const properties = (row.properties || {}) as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.entries(properties).map(([key, value]) => [key, schemaExample(value)]),
+    );
+  }
+  if (type === "array") return [schemaExample(row.items)];
+  if (type === "integer" || type === "number") return 0;
+  if (type === "boolean") return false;
+  return "...";
+}
+
+function sampleFromOperation(operation: OpenApiOperation): string | undefined {
+  const content = operation.requestBody?.content;
+  const body = content?.["application/json"]?.schema;
+  if (!body) return undefined;
+  return JSON.stringify(schemaExample(body), null, 2);
+}
+
+/**
+ * 把 OpenAPI 的 paths 合并进人工维护的 ENDPOINTS。
+ *
+ * - 已有接口保留中文 label、描述、示例和警告，避免自动生成把可读性拉低；
+ * - OpenAPI 里新出现、人工清单里没有的接口自动追加；
+ * - 人工清单里已经被后端删掉的接口会被移除；
+ * - 后端不可达时调用方可继续使用 ENDPOINTS 作为离线兜底。
+ */
+export function mergeOpenApiEndpoints(document: OpenApiDocument): Endpoint[] {
+  const schemaPaths = document.paths || {};
+  const schemaKeys = new Set<string>();
+  const discovered: Endpoint[] = [];
+
+  for (const [path, operations] of Object.entries(schemaPaths)) {
+    for (const method of OPENAPI_METHODS) {
+      const operation = operations[method.toLowerCase() as keyof typeof operations];
+      if (!operation) continue;
+      const key = endpointKey(method, path);
+      schemaKeys.add(key);
+      if (ENDPOINTS.some((item) => endpointKey(item.method, item.path) === key)) continue;
+
+      const parts = path.split("/").filter(Boolean);
+      const tail = parts[parts.length - 1] || path;
+      const requestPath = path.replace(/\{[^}]+\}/g, "1");
+      discovered.push({
+        method,
+        path,
+        requestPath: requestPath !== path ? requestPath : undefined,
+        label: operation.summary?.trim() || `${method} ${tail}`,
+        group: inferEndpointGroup(path),
+        description: operation.description?.trim() || operation.summary?.trim()
+          || "后端 OpenAPI 自动发现的新接口，请按需填写请求体。",
+        sample: sampleFromOperation(operation),
+      });
+    }
+  }
+
+  // 只有拿到有效 paths 才裁剪旧清单；否则保留完整静态兜底。
+  if (!schemaKeys.size) return ENDPOINTS;
+  const curated = ENDPOINTS.filter((item) => schemaKeys.has(endpointKey(item.method, item.path)));
+  discovered.sort((a, b) => a.path.localeCompare(b.path) || a.method.localeCompare(b.method));
+  return [...curated, ...discovered];
+}
