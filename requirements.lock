@@ -1,0 +1,80 @@
+# VRDub 完整运行时依赖锁（批次 3.1）
+#
+# 来源：从本机「能跑的环境」逐目录盘点导出（.pylibs / _pylibs / _pylibs_cuda），
+#       而非凭记忆手写。包名/版本以实际 dist-info 为准。
+# 验证：VPN 下已用 pip download --no-deps 确认下列「直接引擎依赖」均可按钉死版本
+#       从 PyPI 取得：piper-tts / pyopenjtalk-plus / SudachiPy / faster-whisper /
+#       ctranslate2 / opencv-python-headless / transcribe_cpp / sinary-winaudio。
+# 复现：python -m pip install -r requirements.lock
+#       （CUDA 三个 nvidia wheel 较大；GGUF 档还需 transcribe_cpp_native_cu12 的
+#        native DLL 在 PATH，见 vrdub/engines/asr/gguf.py 与 docs/交接文档.md §13）
+#
+# 注意：旧 requirements.txt 的 opencv-python / PySide6 名字与实际不符，
+#       实际是 opencv-python-headless / PySide6_Essentials，已在此修正。
+
+# ---- 核心 ----
+numpy==2.5.5
+PyYAML==6.0.3
+pydantic==2.14.4
+pydantic_core==2.50.5
+annotated-types==0.8.0
+typing_extensions==4.16.0
+six==1.17.0
+tqdm==4.70.1
+packaging==26.3
+pathvalidate==3.3.1
+
+# ---- 音频（WASAPI 采集/播放 + 进程回环）----
+PyAudioWPatch==0.2.12.9
+sinary-winaudio==0.1.0
+comtypes==1.5.0
+
+# ---- UI（Qt 浮窗子进程）----
+PySide6_Essentials==6.12.0
+shiboken6==6.12.0
+
+# ---- OCR（C 链）----
+rapidocr-onnxruntime==1.4.4
+opencv-python-headless==5.0.0.93
+onnxruntime==1.32.0
+pyclipper==1.4.0
+shapely==2.2.0
+pillow==13.0.0
+
+# ---- 本地 TTS（piper 档）----
+piper-tts==1.8.0
+pyopenjtalk-plus==0.4.1.post10
+SudachiPy==0.7.0
+sudachidict-core==20261015
+
+# ---- 本地 ASR（whisper 档）----
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+tokenizers==0.23.3
+huggingface_hub==2.4.0
+hf-xet==1.8.0
+filelock==4.2.12
+fsspec==2026.9.0
+av==19.0.2
+
+# ---- 本地 ASR（GGUF 档，transcribe.cpp）----
+transcribe_cpp==0.5.0
+# transcribe_cpp_native_cu12 为 native CUDA 提供者（无 dist-info，版本随 transcribe_cpp）；
+# 其 transcribe.dll 与 ggml-cuda.dll 需在 PATH，CUDA 运行库见下。
+
+# ---- CUDA 运行库（GGUF/whisper GPU；nvidia pip wheel）----
+nvidia-cublas-cu12==12.9.2.10
+nvidia-cuda-nvrtc-cu12==12.9.86
+nvidia-cudnn-cu12==9.28.1.4
+
+# ---- 传递依赖（HTTP/异步/序列化，随 faster-whisper 等带入）----
+anyio==4.16.0
+click==8.5.1
+colorama==0.4.6
+flatbuffers==25.12.19
+h11==0.16.0
+httpcore2==2.16.2
+httpx2==2.16.2
+idna==3.20
+protobuf==7.36.2
+truststore==0.10.5

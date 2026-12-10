@@ -1,11 +1,41 @@
-# 运行时依赖（本机 .pylibs 里实测通过的版本，锁死以免升级踩坑）
-# 安装：python -m pip install -r requirements.txt
-# 或直接把依赖装进程序目录下的 .pylibs（便携版就是这么做的）
+# VRDub 直接运行时依赖（名字/版本与本机实际环境对齐，批次 3.1 修正）
+#
+# 完整传递依赖锁定见 requirements.lock（从能跑的环境逐目录盘点导出，已验证可复现）。
+# 安装：python -m pip install -r requirements.lock      （推荐，完整钉死）
+#       python -m pip install -r requirements.txt       （仅直接依赖，版本可能漂移）
+# 便携版：把依赖装进程序目录下的 .pylibs（_env.bat 自动优先用它）。
+#
+# 修正记录：旧清单的 opencv-python / PySide6 与实际不符——
+#   实际为 opencv-python-headless==5.0.0.93 / PySide6_Essentials==6.12.0；
+#   旧清单还漏了 piper/whisper/gguf 三个本地引擎的依赖，现补齐。
+
+# 核心
 numpy==2.5.5
-pyaudiowpatch==0.2.12.9
-PySide6==6.12.0
-onnxruntime==1.32.0
-rapidocr-onnxruntime==1.4.4
-opencv-python>=4.10          # .pylibs 内为源码目录形态，无 dist-info，装最新即可
-Pillow==13.0.0
 PyYAML==6.0.3
+pydantic==2.14.4
+
+# 音频
+PyAudioWPatch==0.2.12.9
+sinary-winaudio==0.1.0
+
+# UI
+PySide6_Essentials==6.12.0
+
+# OCR
+rapidocr-onnxruntime==1.4.4
+opencv-python-headless==5.0.0.93
+onnxruntime==1.32.0
+Pillow==13.0.0
+
+# 本地 TTS（piper）
+piper-tts==1.8.0
+pyopenjtalk-plus==0.4.1.post10
+SudachiPy==0.7.0
+sudachidict-core==20261015
+
+# 本地 ASR（whisper）
+faster-whisper==1.2.1
+ctranslate2==4.9.0
+
+# 本地 ASR（GGUF）；native CUDA 提供者与运行库见 requirements.lock
+transcribe_cpp==0.5.0
