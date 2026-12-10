@@ -13,7 +13,9 @@ r"""路径策略：程序目录只读，用户数据一律放到 %LOCALAPPDATA%V
 目录结构：
     <home>\config\settings.json     界面里的所有开关（热改后立刻落盘）
     <home>\config\.env.local        密钥与端点
-    <home>\logs\*.log               运行日志（8 MB × 1 份自动轮转）
+    <home>\out\srv.log              主日志（超 5 MB 轮转，留 .1 备份；判据 util.py）
+    <home>\out\*.log                err/hud/overlay/danmaku 等（启动时超 8 MB 轮转）
+    <home>\logs\child-*.log         子进程日志（windowed 打包兜底）+ stacks.txt
     <home>\cache\                   模型/OCR 的中间产物
     <home>\out\                     截图、语料、bench 报告（调试用，可整目录删）
     <home>\recordings\              保留的现场录音

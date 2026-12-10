@@ -7,7 +7,7 @@
 
 > **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PySide6`（锁版本见 `requirements.txt`；也可以把依赖装进项目下的 `.pylibs\`，脚本会自动优先用它）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
-> **用户数据在哪**：配置 `%LOCALAPPDATA%\VRDub\config\settings.json`、日志 `%LOCALAPPDATA%\VRDub\logs\`、截图与语料 `%LOCALAPPDATA%\VRDub\out\`。程序目录只读也能跑（装在 `C:\Program Files` 里不会丢配置），整个 `VRDub` 目录删掉等于恢复出厂。
+> **用户数据在哪**：配置 `%LOCALAPPDATA%\VRDub\config\settings.json`、主日志 `%LOCALAPPDATA%\VRDub\out\srv.log`（子进程日志在 `logs\`）、截图与语料 `%LOCALAPPDATA%\VRDub\out\`。程序目录只读也能跑（装在 `C:\Program Files` 里不会丢配置），整个 `VRDub` 目录删掉等于恢复出厂。
 
 ---
 

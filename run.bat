@@ -43,7 +43,7 @@ goto run
 
 :giveup
 echo.
-echo [连续崩了 20 次，停下来] 日志在 %LOCALAPPDATA%\VRDub\logs\
+echo [连续崩了 20 次，停下来] 主日志在 %LOCALAPPDATA%\VRDub\out\srv.log
 echo 先跑 scripts\检查环境.bat（结果写 %LOCALAPPDATA%\VRDub\out\selftest.md）。
 pause
 goto done
