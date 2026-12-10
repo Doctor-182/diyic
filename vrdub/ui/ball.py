@@ -216,6 +216,39 @@ class Ball(QWidget):
         ev.accept()
 
 
+class LevelBar(QWidget):
+    """细电平条（-60..0 dB → 0..1 宽）。悬浮球轻层用，轮询状态更新。"""
+    def __init__(self, color="#22d3ee", parent=None):
+        super().__init__(parent)
+        self._db = -90.0
+        self._color = QColor(color)
+        self.setFixedHeight(8)
+        self.setMinimumWidth(36)
+
+    def set_db(self, db):
+        try:
+            db = float(db)
+        except Exception:                                  # noqa: BLE001
+            db = -90.0
+        if abs(db - self._db) < 0.5:
+            return
+        self._db = db
+        self.update()
+
+    def paintEvent(self, ev):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        r = self.rect()
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(20, 28, 40))
+        p.drawRoundedRect(r, 4, 4)
+        frac = max(0.0, min(1.0, (self._db + 60.0) / 60.0))
+        if frac > 0:
+            w = int(r.width() * frac)
+            p.setBrush(self._color)
+            p.drawRoundedRect(0, 0, w, r.height(), 4, 4)
+
+
 class Panel(QWidget):
     """展开后的那张卡：语言 / 设备 / 说一句。"""
 
@@ -279,6 +312,38 @@ class Panel(QWidget):
         x.clicked.connect(self.hide)
         head.addWidget(x)
         v.addLayout(head)
+
+        # 轻层：A/B 开关 + 两条电平（看得到有没有声音、能一键起停链）
+        tog = QHBoxLayout()
+        tog.setSpacing(6)
+        self.k_out = QPushButton("A")
+        self.k_out.setObjectName("mini")
+        self.k_out.setCheckable(True)
+        self.k_out.setChecked(True)
+        self.k_out.setCursor(Qt.PointingHandCursor)
+        self.k_out.setToolTip("A 链开关（我说 → 对方听）")
+        self.k_out.toggled.connect(lambda on: self._chain_set("out_on", on))
+        self.k_in = QPushButton("B")
+        self.k_in.setObjectName("mini")
+        self.k_in.setCheckable(True)
+        self.k_in.setChecked(True)
+        self.k_in.setCursor(Qt.PointingHandCursor)
+        self.k_in.setToolTip("B 链开关（对方说 → 我看）")
+        self.k_in.toggled.connect(lambda on: self._chain_set("in_on", on))
+        tog.addWidget(self.k_out)
+        tog.addWidget(self.k_in)
+        tog.addSpacing(6)
+        la = QLabel("麦")
+        la.setObjectName("dim")
+        tog.addWidget(la)
+        self.bar_a = LevelBar("#22d3ee")
+        tog.addWidget(self.bar_a, 1)
+        lb = QLabel("对")
+        lb.setObjectName("dim")
+        tog.addWidget(lb)
+        self.bar_b = LevelBar("#a78bfa")
+        tog.addWidget(self.bar_b, 1)
+        v.addLayout(tog)
 
         self.c_dst = self._combo()
         for k, nm in LANGS:
@@ -495,6 +560,18 @@ class Panel(QWidget):
                     combo.setCurrentIndex(j)
         finally:
             self._loading = False
+        # 轻层：电平 + A/B 开关状态
+        if hasattr(self, "bar_a"):
+            lv = dict(s.get("levels") or {})
+            self.bar_a.set_db(lv.get("A", -90))
+            self.bar_b.set_db(lv.get("B", -90))
+        if hasattr(self, "k_out"):
+            self._loading = True
+            try:
+                self.k_out.setChecked(bool(c.get("out_on", True)))
+                self.k_in.setChecked(bool(c.get("in_on", True)))
+            finally:
+                self._loading = False
         lang = dict(LANGS).get(str(c.get("dst_lang") or "ja"), str(c.get("dst_lang") or ""))
         names = c.get("dev_names") or {}
         mic = str((names or {}).get("in") or "未选麦克风")
@@ -548,6 +625,12 @@ class Panel(QWidget):
         if self._loading or val is None:
             return
         self.caller.post("/api/cfg", {key: val}, "cfg", timeout=8.0)
+
+    def _chain_set(self, key, val):
+        """A/B 链开关走 /api/chains（会触发总闸清理，比 /api/cfg 更对）。"""
+        if self._loading:
+            return
+        self.caller.post("/api/chains", {key: bool(val)}, "cfg", timeout=6.0)
 
 
     # ---------------------------------------------------------------- 长按说话
