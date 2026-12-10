@@ -490,8 +490,13 @@ def _coerce(k, v, old):
 
 
 def clamp_cfg(d: dict) -> dict:
-    """把明显不合法的值拉回边界（在 update 之后由 app 调用）。"""
-    d = dict(d)
+    """把明显不合法的值拉回边界（在 update 之后由 app 调用）。
+
+    asr/tts/mt 三组规则清晰的键已迁入 cfg_schema 声明式夹取（批次 2.4，等价性由
+    test_char_schema 钉住）；其余键（复杂结构 + 其它组）暂留手写，后续批次渐进迁移。
+    """
+    from . import cfg_schema as _cs
+    d = _cs.schema_clamp(dict(d))
     d["mic_db"] = max(-70.0, min(-10.0, float(d.get("mic_db", -32))))
     d["ptt_dev"] = max(0, int(d.get("ptt_dev") or 0))
     d["ptt_max"] = max(2.0, min(120.0, float(d.get("ptt_max") or 30.0)))
@@ -510,7 +515,6 @@ def clamp_cfg(d: dict) -> dict:
     d["spec_silence"] = max(0.12, min(0.6, float(d.get("spec_silence", 0.18))))
     d["duck"] = max(0.0, min(1.0, float(d.get("duck", 0.0))))
     d["gain"] = max(0.1, min(3.0, float(d.get("gain", 1.0))))
-    d["speed"] = max(0.6, min(1.6, float(d.get("speed", 1.0))))
     d["hud_alpha"] = max(20, min(100, int(d.get("hud_alpha", 92))))
     d["hud_scale"] = max(60, min(200, int(d.get("hud_scale", 100))))
     d["danmaku_scale"] = max(60, min(200, int(d.get("danmaku_scale", 100))))
@@ -543,23 +547,10 @@ def clamp_cfg(d: dict) -> dict:
     if "voice" in d:
         _v = str(d.get("voice") or "").strip()
         d["voice"] = _v or DEFAULTS["voice"]
-    if d.get("voice_clone_endpoint") not in ("auto", "plan", "payg"):
-        d["voice_clone_endpoint"] = "auto"
     _vcm = str(d.get("voice_clone_model") or "").strip()
     d["voice_clone_model"] = _vcm[:60] if _vcm else "qwen-audio-3.0-tts-plus"
-    # 合成引擎与本地档参数：引擎只有两档；路径只留有限长度（防止有人把整段命令行塞进来）
-    _te = str(d.get("tts_engine", "cloud") or "cloud").strip().lower()
-    d["tts_engine"] = _te if _te in ("cloud", "local", "piper") else "cloud"
-    for _k in ("tts_local_exe", "tts_local_model", "tts_local_mmproj", "tts_local_ref"):
-        d[_k] = str(d.get(_k) or "").strip()[:400]
     _rt = d.get("tts_local_reftext", "")
     d["tts_local_reftext"] = (str(_rt) if isinstance(_rt, str) else "").strip()[:400]
-    d["tts_local_ctx"] = max(256, min(4096, int(d.get("tts_local_ctx", 1024) or 1024)))
-    d["tts_local_ub"] = max(32, min(512, int(d.get("tts_local_ub", 128) or 128)))
-    d["tts_local_ngl"] = max(0, min(999, int(d.get("tts_local_ngl", 99) or 99)))
-    d["tts_local_timeout"] = max(15.0, min(600.0, float(d.get("tts_local_timeout", 90.0) or 90.0)))
-    d["tts_local_server"] = bool(d.get("tts_local_server", True))
-    d["tts_local_port"] = max(1024, min(65535, int(d.get("tts_local_port", 9933) or 9933)))
     _dkst = str(d.get("danmaku_style", "card") or "card").strip().lower()
     d["danmaku_style"] = _dkst if _dkst in ("card", "plain", "bar", "neon") else "card"
     d["danmaku_speed"] = max(2.5, min(20.0, float(d.get("danmaku_speed", 7.0) or 7.0)))
@@ -575,21 +566,6 @@ def clamp_cfg(d: dict) -> dict:
     d["spkui_on"] = bool(d.get("spkui_on", True))
     d["hud_rows"] = max(1, min(30, int(d.get("hud_rows", 8))))
     d["ocr_fps"] = max(1, min(12, int(d.get("ocr_fps", 6))))
-    d["asr_spec_gap"] = max(0.4, min(8.0, float(d.get("asr_spec_gap", 1.5))))
-    d["asr_spec_timeout"] = max(1.0, min(20.0, float(d.get("asr_spec_timeout", 6.0))))
-    d["refine_timeout"] = max(2.0, min(20.0, float(d.get("refine_timeout", 6.0))))
-    d["chatbox_budget"] = max(0.5, min(20.0, float(d.get("chatbox_budget", 5.0))))
-    d["a_cloud_wait"] = max(0.0, min(5.0, float(d.get("a_cloud_wait", 1.0))))
-    for k in ("asr_engine", "asr_engine_a", "asr_engine_b"):
-        if d.get(k) not in ("hybrid", "local", "cloud", "sv", "qwen17", "qwen06", "fun"):
-            d[k] = DEFAULTS[k]
-    d["asr_gguf_dir"] = str(d.get("asr_gguf_dir") or "").strip()[:260]
-    if d.get("asr_gguf_backend") not in ("cuda", "vulkan", "cpu"):
-        d["asr_gguf_backend"] = "cuda"
-    if d.get("asr_gguf_hint") not in ("auto", "off"):
-        d["asr_gguf_hint"] = "auto"
-    if d.get("asr_gguf_lid") not in ("off", "zh", "any"):
-        d["asr_gguf_lid"] = "zh"
     raw_vocab = d.get("asr_gguf_vocab")
     if isinstance(raw_vocab, str):
         raw_vocab = re.split(r"[,，\n;；]+", raw_vocab)
@@ -603,29 +579,14 @@ def clamp_cfg(d: dict) -> dict:
         seen.add(w)
         vocab.append(w[:24])
     d["asr_gguf_vocab"] = vocab[:8]
-    if d.get("asr_refine") not in ("auto", "whisper", "cloud", "off"):
-        d["asr_refine"] = "auto"
     if d.get("asr_local_engine") and d["asr_local_engine"] not in ("sensevoice", "whisper-anime", ""):
         d["asr_local_engine"] = ""
-    d["sv_dir"] = str(d.get("sv_dir") or "").strip()[:300]
     raw_map = d.get("asr_engine_map")
     if not isinstance(raw_map, dict):
         d["asr_engine_map"] = {}
     else:
         d["asr_engine_map"] = {str(k).lower(): str(v) for k, v in raw_map.items()
                                if str(v) in ("sensevoice", "whisper-anime")}
-    if d.get("whisper_device") not in ("auto", "cuda", "cpu"):
-        d["whisper_device"] = "auto"
-    d["whisper_vram_min_mb"] = max(400, min(7000, int(d.get("whisper_vram_min_mb", 1300))))
-    d["whisper_beam"] = max(1, min(5, int(d.get("whisper_beam", 1))))
-    d["whisper_threads"] = max(1, min(32, int(d.get("whisper_threads", 6))))
-    d["whisper_slow_ms"] = max(300.0, min(60000.0, float(d.get("whisper_slow_ms", 2500.0))))
-    d["whisper_idle_s"] = max(15.0, min(3600.0, float(d.get("whisper_idle_s", 180.0))))
-    # 翻译 provider 白名单（与 engines.providers.MT_PROVIDERS 同步）
-    from .engines import providers as _prov
-    if d.get("mt_provider") not in _prov.MT_PROVIDERS:
-        d["mt_provider"] = "dashscope"
-    d["mt_base"] = str(d.get("mt_base") or "").strip()[:400]
     # A 链的目标语是「对方听到的语言」——中文是 B/C 链的输出，不该出现在这里。
     # 真机踩过：UI 上误选成「中文」并落盘，A 链变成中文→中文，模型原样回吐，
     # 于是 chatbox 里全是中文、字幕串英文，看着像翻译坏了。
