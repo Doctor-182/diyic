@@ -726,6 +726,7 @@ class App:
         3/6/9…30 s 退避自动重开。
         """
         now = time.time()
+        reopen = False
         for obj, kind, label in ((self.mic_cap, "mic", "麦克风"),
                                  (self.loop_cap, "loop", "回环")):
             if obj is None:
@@ -751,15 +752,22 @@ class App:
                      f"→ 状态改成关，{wait:.0f} 秒后自动重开", "warn", "audio")
             if kind == "mic":
                 self.bus.set_mic(on=False, dev=obj.idx, reason="采集流断了（设备被拔/独占被抢），正在自动重开")
-                try:
-                    self.start_mic()
-                except Exception as e:                 # noqa: BLE001
-                    util.log(f"麦克风重开失败：{e!r}", "warn", "audio")
+            # 连续失败 2 次以上：多半是共享 PortAudio 实例卡在主机错误（OSError -9999），
+            # 单条流 start 再多次也开不出来（实测重试 72 次全败，而新进程一开就成）。
+            # 这种必须整体重建 PortAudio。单个失败的当次只做 per-stream 重开。
+            if st["n"] >= 2:
+                reopen = True
             else:
                 try:
-                    self.start_loop()
+                    (self.start_mic if kind == "mic" else self.start_loop)()
                 except Exception as e:                 # noqa: BLE001
-                    util.log(f"回环重开失败：{e!r}", "warn", "audio")
+                    util.log(f"{label}重开失败：{e!r}", "warn", "audio")
+        if reopen:
+            util.log("采集流连续失败 → 重建 PortAudio 整体重开音频（自愈卡死的 -9999）", "warn", "audio")
+            try:
+                self.reopen_audio()
+            except Exception as e:                     # noqa: BLE001
+                util.log(f"音频自愈重开失败：{e!r}", "warn", "audio")
 
         # 数字静音：流活着、回调也在跑，但每块都是 -110 dB 以下的死数字（真正安静的房间
         # 也就 -85 左右，-126 这种只可能是全零）。WASAPI 在
