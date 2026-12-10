@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """回声判定真值表：只测 _is_echo 的决策分支（不碰声卡）。"""
-import sys, time
+import sys, time, os, tempfile
+# 隔离：临时 VRDUB_HOME，避免 Cfg() 写真实用户配置（必须在 import vrdub 前）。
+os.environ["VRDUB_HOME"] = tempfile.mkdtemp(prefix="vrdub_test_home_")
 sys.path.insert(0, '.')
 import vrdub.pipeline.chains as chains
 from vrdub import cfg as cfgmod

@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 """TTS 异常结算与「代」作废的真值表：不碰声卡，只喂假合成流。"""
-import sys, time
+import sys, time, os, tempfile
+# 隔离：临时 VRDUB_HOME，避免 Cfg() 写真实用户配置（必须在 import vrdub 前）。
+os.environ["VRDUB_HOME"] = tempfile.mkdtemp(prefix="vrdub_test_home_")
 sys.path.insert(0, '.')
 from vrdub import cfg as cfgmod
 from vrdub.pipeline import chains
