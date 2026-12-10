@@ -387,7 +387,7 @@ class StreamChain:
         没设就回落全局 asr_engine。引擎是即时读的，控制台改完下一段就生效，不用重启。"""
         key = "asr_engine_a" if self.src_key == "mic" else "asr_engine_b"
         v = str(self.cfg.get(key) or "")
-        if v in ("hybrid", "local", "cloud", "qwen17", "qwen06", "fun"):
+        if v in ("hybrid", "local", "cloud", "sv", "qwen17", "qwen06", "fun"):
             return v
         return str(self.cfg.get("asr_engine", "hybrid"))
 

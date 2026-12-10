@@ -131,12 +131,11 @@ class TestChainsPure(unittest.TestCase):
         self.assertFalse(chains.lang_leak("こんにちは", "ja"))
         self.assertFalse(chains.lang_leak("你好世界啊呀", "zh"))  # 非 ja 不判
 
-    def test_engine_sv_whitelist_bug(self):
-        # [BUG] chains.py:390 白名单漏 sv：选 sv 静默回落 asr_engine。
-        # 钉住现状；批次 1.3 修复后本用例改为断言返回 "sv"。
+    def test_engine_sv_whitelist_fixed(self):
+        # 批次 1.3 修复：chains.engine() 白名单补 sv，选 sv 不再静默回落 hybrid。
         c = FakeCfg(asr_engine_a="sv", asr_engine="hybrid")
         f = FakeChain(c, src_key="mic")
-        self.assertEqual(chains.StreamChain.engine(f), "hybrid")
+        self.assertEqual(chains.StreamChain.engine(f), "sv")
 
 
 class TestCfg(unittest.TestCase):

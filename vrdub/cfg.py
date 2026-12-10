@@ -258,7 +258,6 @@ DEFAULTS = {
     "danmaku": True,
     "danmaku_speed": 7.0,       # 秒/屏宽
     "danmaku_lanes": 4,
-    "danmaku_font": 20,
     "danmaku_top": 0.12,        # 屏幕高度的起点比例
     "danmaku_max": 6,
     "danmaku_scale": 100,       # 弹幕整体大小 %（60–200，和字幕浮窗各自独立）
