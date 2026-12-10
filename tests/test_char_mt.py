@@ -31,7 +31,9 @@ class FakeNet:
 
 
 def make_cfg(**kw):
-    c = cfgmod.Cfg()
+    # 每次独立临时 settings 路径，避免测试间通过落盘配置互相污染。
+    p = os.path.join(tempfile.mkdtemp(prefix="vrdub_mt_cfg_"), "settings.json")
+    c = cfgmod.Cfg(path=p)
     if kw:
         c.update(kw)
     return c
@@ -86,6 +88,34 @@ class TestMTProvider(unittest.TestCase):
         self.assertEqual(providers.mt_spec("dashscope").extra_body, {"enable_thinking": False})
         self.assertEqual(providers.mt_spec("openai").extra_body, {})
         self.assertEqual(providers.mt_spec("nope").id, "dashscope")
+
+
+class TestMTEndpoint(unittest.TestCase):
+    def test_mt_base_default_empty(self):
+        self.assertEqual(make_cfg().get("mt_base"), "")
+
+    def test_mt_base_clamp_strip(self):
+        cl = cfgmod.clamp_cfg({"mt_base": "  https://api.openai.com  "})
+        self.assertEqual(cl["mt_base"], "https://api.openai.com")
+
+    def test_mt_net_shared_by_default(self):
+        from vrdub import app as appmod
+        a = appmod.App.__new__(appmod.App)
+        a.cfg = make_cfg()
+        sentinel = object()
+        a.net = sentinel
+        self.assertIs(a._mt_net(), sentinel)   # 空 mt_base → 共用，零回归
+
+    def test_mt_net_independent_when_base_set(self):
+        from vrdub import app as appmod
+        from vrdub import net as netmod
+        a = appmod.App.__new__(appmod.App)
+        a.cfg = make_cfg(mt_base="https://api.openai.com")
+        a.cfg.mt_key = "sk-test"
+        a.net = object()
+        n = a._mt_net()
+        self.assertIsInstance(n, netmod.Net)
+        self.assertIsNot(n, a.net)
 
 
 if __name__ == "__main__":

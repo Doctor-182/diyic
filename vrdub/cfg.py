@@ -235,6 +235,9 @@ DEFAULTS = {
     # 翻译 provider（批次 2 解耦）：dashscope（默认，/compatible-mode + enable_thinking）
     #   | openai（任意 OpenAI 兼容端点，/v1/chat/completions）。换厂商改这里 + host/key。
     "mt_provider": "dashscope",
+    # MT 独立端点（批次 2.5）：空 = 共用主端点（dashscope，现状）；
+    #   填 https://api.openai.com 之类则 MT 走自己的 Net，密钥取 env MT_API_KEY。
+    "mt_base": "",
     # B 链「流式断句」开关：开 = 边收边按子句切开念（首声快，但日语常断在半句，
     # 听感一顿一顿）；关 = 整句定稿再念（连贯，多等 0.3–0.6 s）。A 链不受影响 ——
     # A 链本来就靠流式抢延迟，整句等就追不上嘴。
@@ -366,6 +369,8 @@ class Cfg:
         self.payg_key = self.env.get("DASHSCOPE_PAYG_KEY", "")
         self.payg_host = _host_of(self.env.get("DASHSCOPE_PAYG_BASE") or
                                   "dashscope.aliyuncs.com")
+        # MT 独立端点密钥（批次 2.5）：env MT_API_KEY；空则 app 回落主 key。
+        self.mt_key = self.env.get("MT_API_KEY", "")
 
     # ---------------------------------------------------------------- 持久化
     def _read(self):
@@ -620,6 +625,7 @@ def clamp_cfg(d: dict) -> dict:
     from .engines import providers as _prov
     if d.get("mt_provider") not in _prov.MT_PROVIDERS:
         d["mt_provider"] = "dashscope"
+    d["mt_base"] = str(d.get("mt_base") or "").strip()[:400]
     # A 链的目标语是「对方听到的语言」——中文是 B/C 链的输出，不该出现在这里。
     # 真机踩过：UI 上误选成「中文」并落盘，A 链变成中文→中文，模型原样回吐，
     # 于是 chatbox 里全是中文、字幕串英文，看着像翻译坏了。

@@ -74,7 +74,7 @@ class App:
                          if getattr(self.cfg, "payg_key", "") else None)
         self.synth = ttsmod.Synth(self.cfg, self.net)
         self.asr = Transcriber(self.cfg, self.net)
-        self.mt = mtmod.Translator(self.cfg, self.net)
+        self.mt = mtmod.Translator(self.cfg, self._mt_net())
         self.cloner = voicemod.Cloner(self.cfg, self.net, self.net_payg)
         self.voice_job = None        # 克隆任务状态（前端轮询 /api/voice_clone）
         self.player = None
@@ -1828,6 +1828,15 @@ class App:
                              name="gguf-warm", daemon=True)
         t.start()
 
+    def _mt_net(self):
+        """MT 的网络客户端（批次 2.5）：mt_base 空 = 共用主 net（现状，零回归）；
+        填了独立端点则走自己的 Net，密钥取 cfg.mt_key（env MT_API_KEY），空回落主 key。"""
+        base = str(self.cfg.get("mt_base") or "").strip()
+        if base:
+            return netmod.Net("mt", cfgmod._host_of(base),
+                              self.cfg.mt_key or self.cfg.key, slots=4)
+        return self.net
+
     def apply(self, changed):
         keys = set(changed)
         if keys & {"out_dev", "mic_dev", "loop_dev", "mon_dev", "mon_on",
@@ -1853,6 +1862,9 @@ class App:
             util.log(msg, "info", "cfg")
         if keys & {"tts_engine", "tts_local_server", "tts_local_port"}:
             self._apply_tts_engine()
+        if "mt_base" in keys:
+            self.mt.net = self._mt_net()
+            util.log("MT 端点：" + (str(self.cfg.get("mt_base")) or "共用主端点"), "info", "cfg")
         if keys & {"card", "persona_custom"}:
             if "persona_custom" in keys:
                 pc = personamod.set_custom(str(self.cfg.get("persona_custom") or ""))
