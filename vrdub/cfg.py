@@ -232,6 +232,9 @@ DEFAULTS = {
     "leak_gate": False,         # 麦克风 vs B 链「电平包络相关」判漏音
     "bleed_lvl": False,         # 用「B 链那一刻更响」判漏音
     "mt_model": "qwen3.6-flash",
+    # 翻译 provider（批次 2 解耦）：dashscope（默认，/compatible-mode + enable_thinking）
+    #   | openai（任意 OpenAI 兼容端点，/v1/chat/completions）。换厂商改这里 + host/key。
+    "mt_provider": "dashscope",
     # B 链「流式断句」开关：开 = 边收边按子句切开念（首声快，但日语常断在半句，
     # 听感一顿一顿）；关 = 整句定稿再念（连贯，多等 0.3–0.6 s）。A 链不受影响 ——
     # A 链本来就靠流式抢延迟，整句等就追不上嘴。
@@ -613,6 +616,10 @@ def clamp_cfg(d: dict) -> dict:
     d["whisper_threads"] = max(1, min(32, int(d.get("whisper_threads", 6))))
     d["whisper_slow_ms"] = max(300.0, min(60000.0, float(d.get("whisper_slow_ms", 2500.0))))
     d["whisper_idle_s"] = max(15.0, min(3600.0, float(d.get("whisper_idle_s", 180.0))))
+    # 翻译 provider 白名单（与 engines.providers.MT_PROVIDERS 同步）
+    from .engines import providers as _prov
+    if d.get("mt_provider") not in _prov.MT_PROVIDERS:
+        d["mt_provider"] = "dashscope"
     # A 链的目标语是「对方听到的语言」——中文是 B/C 链的输出，不该出现在这里。
     # 真机踩过：UI 上误选成「中文」并落盘，A 链变成中文→中文，模型原样回吐，
     # 于是 chatbox 里全是中文、字幕串英文，看着像翻译坏了。

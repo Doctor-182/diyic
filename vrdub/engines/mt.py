@@ -13,8 +13,9 @@ import time
 
 from ..pipeline import persona
 from .. import util
+from . import providers
 
-PATH = "/compatible-mode/v1/chat/completions"
+PATH = "/compatible-mode/v1/chat/completions"   # dashscope 默认；运行期按 provider spec 取
 _CLAUSE_END = "。！？!?…；;，,、：:"
 _HARD = 44          # 一直没有标点时硬切，别让 TTS 干等
 
@@ -41,19 +42,25 @@ class Translator:
         self.net = net
         self.log = log
 
+    def _spec(self):
+        """当前翻译 provider 的传输规格（path/默认模型/私有参数）。默认 dashscope。"""
+        return providers.mt_spec(self.cfg.get("mt_provider", "dashscope"))
+
     def _body(self, text, src, dst, card, stream, temperature=0.25, ctx="",
               custom=None):
         sysp = persona.system_prompt(dst, card, src, custom)
         if not sysp:
             return None
-        return {
-            "model": str(self.cfg.get("mt_model", "qwen3.6-flash")),
+        spec = self._spec()
+        body = {
+            "model": str(self.cfg.get("mt_model") or spec.default_model),
             "messages": [{"role": "system", "content": sysp},
                          {"role": "user", "content": persona.ctx_prompt(text, ctx, dst)}],
-            "enable_thinking": False,
             "stream": bool(stream),
             "temperature": temperature,
         }
+        body.update(spec.extra_body)
+        return body
 
     # ---------------------------------------------------------------- 非流式
     def translate(self, text: str, src="auto", dst="zh", card="natural", timeout=10.0,
@@ -71,7 +78,7 @@ class Translator:
             # auto 模式下原文本来就是目标语言（A 链中文模式最常见）→ 直通，别过模型
             return {"text": text, "ms": 0.0, "echo": False, "same_lang": True}
         body = self._body(text, src, dst, card, False, custom=custom)
-        j = self.net.post_json(PATH, body, timeout=timeout)
+        j = self.net.post_json(self._spec().path, body, timeout=timeout)
         out = ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
         out = util.clean_translation(out)
         echo = self._is_echo(text, out, src, dst)
@@ -100,16 +107,18 @@ class Translator:
         sysp = persona.system_prompt(dst, card, src, custom)
         if not sysp:
             return ""
+        spec = self._spec()
         body = {
-            "model": str(self.cfg.get("mt_model", "qwen3.6-flash")),
+            "model": str(self.cfg.get("mt_model") or spec.default_model),
             "messages": [
                 {"role": "system", "content": sysp + "\n注意：不要照抄原文，必须用目标语言重写。"},
                 {"role": "user", "content": "请翻译成目标语言（不要原样返回）：\n" + text},
             ],
-            "enable_thinking": False, "stream": False, "temperature": 0.6,
+            "stream": False, "temperature": 0.6,
         }
+        body.update(spec.extra_body)
         try:
-            j = self.net.post_json(PATH, body, timeout=timeout)
+            j = self.net.post_json(spec.path, body, timeout=timeout)
             return util.clean_translation(((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
         except Exception:
             return ""
@@ -120,18 +129,20 @@ class Translator:
         if not sysp:
             return ""
         lang = persona.LANG_NAME.get(dst, dst)
+        spec = self._spec()
         body = {
-            "model": str(self.cfg.get("mt_model", "qwen3.6-flash")),
+            "model": str(self.cfg.get("mt_model") or spec.default_model),
             "messages": [
                 {"role": "system", "content": sysp + (
                     f"\n硬要求：输出必须 100% 是{lang}；不许保留原文里的词，"
                     f"不许夹英文，不许输出任何括号、标注、情绪标签或解释。")},
                 {"role": "user", "content": persona.ctx_prompt(text, "", dst)},
             ],
-            "enable_thinking": False, "stream": False, "temperature": 0.3,
+            "stream": False, "temperature": 0.3,
         }
+        body.update(spec.extra_body)
         try:
-            j = self.net.post_json(PATH, body, timeout=timeout)
+            j = self.net.post_json(spec.path, body, timeout=timeout)
             return util.clean_translation(
                 ((j.get("choices") or [{}])[0].get("message") or {}).get("content") or "")
         except Exception:                       # noqa: BLE001
@@ -174,7 +185,7 @@ class Translator:
         t0 = time.time()
         first_ms = None
         rate_hint = self._rate_hint(text) if want_rate else None
-        for j in _deltas(self.net.stream(PATH, body, timeout=timeout)):
+        for j in _deltas(self.net.stream(self._spec().path, body, timeout=timeout)):
             if first_ms is None:
                 first_ms = (time.time() - t0) * 1000.0
             buf += j
