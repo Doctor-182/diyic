@@ -109,6 +109,8 @@ export const TABS = [
     ...pickLat(["spk_th", "spk_max", "spk_secs"]),
     { t: "check", k: "spk_tta", label: "双窗平均（更稳）" },
     { t: "range", k: "spk_merge", label: "碎簇合并门限", min: 0, max: 0.98, step: 0.01, unit: "", dec: 2 },
+    { t: "title", text: "名单（起名 / 删除）" },
+    { t: "custom", id: "spk" },
   ] },
   { id: "voice", label: "音色", rows: [
     { t: "select", k: "voice", label: "音色", optionsFrom: "voices" },
@@ -122,6 +124,10 @@ export const TABS = [
   ] },
   { id: "key", label: "密钥", rows: [
     { t: "custom", id: "key" },
+  ] },
+  { id: "send", label: "发送", rows: [
+    { t: "title", text: "打一句 → 翻成对方语言发 VRChat 聊天框" },
+    { t: "custom", id: "send" },
   ] },
   { id: "logs", label: "日志", rows: [
     { t: "custom", id: "logs" },

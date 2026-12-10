@@ -10,6 +10,7 @@ export function initSettings(store) {
   const drawer = $("#drawer"), mask = $("#mask"), tabsEl = $("#tabs"), pane = $("#pane");
   let active = TABS[0].id;
   let devSig = "";
+  let spkSig = "";
 
   tabsEl.innerHTML = TABS.map((t) => `<button class="tab" data-tab="${t.id}">${t.label}</button>`).join("");
   tabsEl.addEventListener("click", (e) => {
@@ -32,6 +33,21 @@ export function initSettings(store) {
     else v = el.value;
     showVal(el);
     api.cfg({ [k]: v });
+  });
+  // 分人名单：存/删（委托，一次挂）
+  pane.addEventListener("click", (e) => {
+    const save = e.target.closest("[data-spksave]");
+    const del = e.target.closest("[data-spkdel]");
+    if (save) {
+      const id = save.dataset.spksave;
+      const inp = pane.querySelector(`[data-spkname="${id}"]`);
+      api.spk({ action: "name", id: Number(id), name: inp ? inp.value : "" })
+        .then((r) => store.set({ spk: r.spk || {} })).catch(() => {});
+    } else if (del) {
+      const id = del.dataset.spkdel;
+      api.spk({ action: "forget", id: Number(id) })
+        .then((r) => store.set({ spk: r.spk || {} })).catch(() => {});
+    }
   });
 
   function showVal(el) {
@@ -82,6 +98,16 @@ export function initSettings(store) {
     if (sys) sys.innerHTML = `<div class="note" data-role="sysInfo"></div>`
       + `<div class="secTitle">延迟（A / B）</div><div class="note" data-role="sysLat"></div>`
       + `<div class="row"><span class="spacer"></span><button id="btnQuit">退出后端</button></div>`;
+    const send = pane.querySelector('[data-custom="send"]');
+    if (send) send.innerHTML =
+      `<textarea id="txtInput" rows="2" placeholder="打一句中文（PTT 出的字会填这里，可先改错字再发）" style="width:100%;background:var(--panel2);border:1px solid var(--line);border-radius:8px;color:var(--text);padding:8px"></textarea>`
+      + `<div class="row"><label class="mini"><input type="checkbox" id="txtTts" checked> 念出来</label>`
+      + `<label class="mini"><input type="checkbox" id="txtCb" checked> 发聊天框</label>`
+      + `<span class="spacer"></span><button id="btnPtt" class="chip">🎙 按住说话</button>`
+      + `<button id="btnSend" class="chip primary">发送</button></div>`
+      + `<div class="note" data-role="sendRes"></div>`;
+    const spk = pane.querySelector('[data-custom="spk"]');
+    if (spk) spk.innerHTML = `<div data-role="spkList"></div><div class="row"><span class="spacer"></span><button id="btnSpkReset">全清</button></div>`;
   }
 
   function wire() {
@@ -97,6 +123,38 @@ export function initSettings(store) {
       try { store.set({ env: await api.setEnv({ key, host }) }); } catch (e) { alert(e.message); }
     });
     on("btnQuit", async () => { if (confirm("退出后端？")) await api.quit(); });
+    on("btnSend", async () => {
+      const el = $("#txtInput"); const text = el ? el.value.trim() : "";
+      if (!text) return;
+      const res = pane.querySelector('[data-role="sendRes"]');
+      const tts = $("#txtTts") ? $("#txtTts").checked : true;
+      const cb = $("#txtCb") ? $("#txtCb").checked : true;
+      try {
+        const r = await api.textSend({ text, tts, chatbox: cb });
+        setTx(res, r && r.ok ? ("已发：" + (r.dst || text)) : ("失败：" + ((r && r.err) || "?")));
+        if (r && r.ok && el) el.value = "";
+      } catch (e) { setTx(res, "失败：" + e.message); }
+    });
+    const ptt = $("#btnPtt");
+    if (ptt) {
+      const start = async () => { ptt.dataset.hold = "1"; setTx(ptt, "● 录音中…松手出字"); try { await api.ptt({ action: "start" }); } catch (_) {} };
+      const stop = async () => {
+        if (ptt.dataset.hold !== "1") return; ptt.dataset.hold = "";
+        setTx(ptt, "识别中…");
+        const res = pane.querySelector('[data-role="sendRes"]');
+        try {
+          const r = await api.ptt({ action: "stop" });
+          if (r && r.ok && r.text) { const el = $("#txtInput"); if (el) { el.value = r.text; el.focus(); } setTx(res, "识别到：" + r.text); }
+          else setTx(res, "没识别到字");
+        } catch (e) { setTx(res, "识别失败：" + e.message); }
+        setTx(ptt, "🎙 按住说话");
+      };
+      ptt.addEventListener("mousedown", start); ptt.addEventListener("mouseup", stop);
+      ptt.addEventListener("mouseleave", stop);
+      ptt.addEventListener("touchstart", (e) => { e.preventDefault(); start(); });
+      ptt.addEventListener("touchend", (e) => { e.preventDefault(); stop(); });
+    }
+    on("btnSpkReset", async () => { try { const r = await api.spk({ action: "reset" }); store.set({ spk: r.spk || {} }); } catch (_) {} });
   }
 
   // 就地同步：更新值，跳过聚焦元素（不打断输入/下拉）
@@ -142,6 +200,21 @@ export function initSettings(store) {
     setTx(pane.querySelector('[data-role="sysLat"]'),
       `A p50 ${m.A ? Math.round(m.A.e2e_p50 || 0) : "-"} / p90 ${m.A ? Math.round(m.A.e2e_p90 || 0) : "-"} ms · `
       + `B p50 ${m.B ? Math.round(m.B.e2e_p50 || 0) : "-"} / p90 ${m.B ? Math.round(m.B.e2e_p90 || 0) : "-"} ms`);
+
+    // 分人名单：只在 id/名字变化时重建，且避开正在输入
+    const spkListEl = pane.querySelector('[data-role="spkList"]');
+    if (spkListEl) {
+      const rows = (s.spk && s.spk.list) || [];
+      const sig = rows.map((r) => r.id + ":" + (r.name || "")).join("|");
+      if (sig !== spkSig && !spkListEl.contains(document.activeElement)) {
+        spkSig = sig;
+        spkListEl.innerHTML = rows.length ? rows.map((r) =>
+          `<div class="row spkRow"><label>#${r.id}</label><span class="s">${esc((r.last || "").slice(0, 18))}</span>`
+          + `<input type="text" data-spkname="${r.id}" value="${esc(r.name || "")}" placeholder="名字" style="flex:1;min-width:56px">`
+          + `<button data-spksave="${r.id}">存</button><button data-spkdel="${r.id}">删</button></div>`
+        ).join("") : `<div class="note">还没有识别到的说话人（B 链出字后自动编号）。</div>`;
+      }
+    }
   }
 
   store.subscribe((s) => sync(s, false));

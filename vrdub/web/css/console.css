@@ -117,6 +117,13 @@ button:hover { border-color: var(--a); }
 .fr.drop .d { color: var(--warn); }
 .fr.err .d { color: var(--err); }
 
+/* 发送 / 分人名单 */
+.mini { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.spkRow { gap: 6px; }
+.spkRow .s { color: var(--dim); max-width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spkRow input { padding: 4px 8px; }
+.spkRow button { padding: 3px 8px; }
+
 /* ---------- 设置抽屉 ---------- */
 .drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(520px, 92vw);
   background: var(--panel); border-left: 1px solid var(--line); z-index: 20;

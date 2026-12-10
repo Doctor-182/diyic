@@ -10,7 +10,7 @@ const store = createStore({
   conn: "off",
   ver: "", pid: 0, uptime_s: 0,
   cfg: {}, devices: { input: [], output: [], loop: [] }, voices: [],
-  metrics: {}, asr: {}, mic: {}, env: {},
+  metrics: {}, asr: {}, mic: {}, env: {}, spk: {},
   segs: { A: null, B: null },          // 每条链最新段（字幕）
   feed: [],                            // 事件流：最近识别段（内容+延迟）
   levels: { mic: -90, loop: -90 },     // 电平
@@ -33,7 +33,7 @@ async function pullState() {
   const s = await api.state();
   store.set({
     cfg: s.cfg || {}, devices: s.devices || { input: [], output: [], loop: [] },
-    voices: s.voices || [], metrics: s.metrics || {}, asr: s.asr || {}, mic: s.mic || {},
+    voices: s.voices || [], metrics: s.metrics || {}, asr: s.asr || {}, mic: s.mic || {}, spk: s.spk || {},
     segs: pickLatest(s.last), logs: (s.logs || []).slice(-200),
     feed: (s.last || []).slice(-200),
     ver: s.ver, pid: s.pid, uptime_s: s.uptime_s, conn: "on",

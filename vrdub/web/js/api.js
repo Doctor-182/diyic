@@ -27,4 +27,8 @@ export const api = {
   clear: () => post("/api/clear", {}),
   quit: () => post("/api/quit", {}),
   ttsTest: () => post("/api/tts_test", {}),
+  textSend: (body) => post("/api/text_send", body),
+  ptt: (body) => post("/api/ptt", body || {}),
+  spk: (body) => post("/api/spk", body || {}),
+  win: (body) => post("/api/win", body || {}),
 };
