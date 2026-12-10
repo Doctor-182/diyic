@@ -497,28 +497,8 @@ def clamp_cfg(d: dict) -> dict:
     """
     from . import cfg_schema as _cs
     d = _cs.schema_clamp(dict(d))
-    d["mic_db"] = max(-70.0, min(-10.0, float(d.get("mic_db", -32))))
-    d["ptt_dev"] = max(0, int(d.get("ptt_dev") or 0))
-    d["ptt_max"] = max(2.0, min(120.0, float(d.get("ptt_max") or 30.0)))
-    d["ptt_min"] = max(0.1, min(3.0, float(d.get("ptt_min") or 0.35)))
-    d["loop_db"] = max(-70.0, min(-10.0, float(d.get("loop_db", -24))))
     d["noise_margin"] = max(4.0, min(24.0, float(d.get("noise_margin", 12.0))))
-    d["end_silence"] = max(0.25, min(1.5, float(d.get("end_silence", 0.5))))
-    d["min_speech"] = max(0.15, min(2.0, float(d.get("min_speech", 0.35))))
-    d["max_speech"] = max(4.0, min(30.0, float(d.get("max_speech", 12.0))))
     d["max_speech_b"] = max(2.5, min(30.0, float(d.get("max_speech_b", 6.0))))
-    d["active_ms"] = int(max(40, min(1500, int(d.get("active_ms", 120) or 120))))
-    d["speech_ratio"] = max(0.02, min(0.9, float(d.get("speech_ratio", 0.12))))
-    d["valley_win"] = max(0.8, min(8.0, float(d.get("valley_win", 2.5))))
-    d["valley_gap"] = max(2.0, min(20.0, float(d.get("valley_gap", 6.0))))
-    d["pre_roll"] = max(0.0, min(1.0, float(d.get("pre_roll", 0.25))))
-    d["spec_silence"] = max(0.12, min(0.6, float(d.get("spec_silence", 0.18))))
-    d["duck"] = max(0.0, min(1.0, float(d.get("duck", 0.0))))
-    d["gain"] = max(0.1, min(3.0, float(d.get("gain", 1.0))))
-    d["hud_alpha"] = max(20, min(100, int(d.get("hud_alpha", 92))))
-    d["hud_scale"] = max(60, min(200, int(d.get("hud_scale", 100))))
-    d["danmaku_scale"] = max(60, min(200, int(d.get("danmaku_scale", 100))))
-    d["danmaku_alpha"] = max(40, min(100, int(d.get("danmaku_alpha", 100))))
     # 人设：预设卡只认白名单，自定义只留纯文本（超过 1200 字截断——模型吃不下也没意义）
     _card = str(d.get("card", "natural") or "natural").strip()
     d["card"] = _card if _card in ("natural", "teto", "polite") else "natural"
@@ -553,18 +533,10 @@ def clamp_cfg(d: dict) -> dict:
     d["tts_local_reftext"] = (str(_rt) if isinstance(_rt, str) else "").strip()[:400]
     _dkst = str(d.get("danmaku_style", "card") or "card").strip().lower()
     d["danmaku_style"] = _dkst if _dkst in ("card", "plain", "bar", "neon") else "card"
-    d["danmaku_speed"] = max(2.5, min(20.0, float(d.get("danmaku_speed", 7.0) or 7.0)))
-    d["danmaku_lanes"] = max(2, min(6, int(d.get("danmaku_lanes", 4) or 4)))
-    d["danmaku_max"] = max(1, min(10, int(d.get("danmaku_max", 6) or 6)))
     d["danmaku_top"] = max(0.0, min(0.5, float(d.get("danmaku_top", 0.12) or 0.0)))
-    d["spk_th"] = max(0.40, min(0.98, float(d.get("spk_th", 0.72) or 0.72)))
-    d["spk_max"] = max(2, min(24, int(d.get("spk_max", 12) or 12)))
-    d["spk_secs"] = max(0.6, min(6.0, float(d.get("spk_secs", 2.0) or 2.0)))
-    d["spk_tta"] = bool(d.get("spk_tta", True))
     d["spk_merge"] = max(0.0, min(0.98, float(d.get("spk_merge", 0.70) or 0.0)))
     d["ball_on"] = bool(d.get("ball_on", True))
     d["spkui_on"] = bool(d.get("spkui_on", True))
-    d["hud_rows"] = max(1, min(30, int(d.get("hud_rows", 8))))
     d["ocr_fps"] = max(1, min(12, int(d.get("ocr_fps", 6))))
     raw_vocab = d.get("asr_gguf_vocab")
     if isinstance(raw_vocab, str):

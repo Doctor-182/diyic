@@ -72,17 +72,57 @@ SCHEMA = {s.key: s for s in [
     Spec("whisper_threads", "int", 6, lo=1, hi=32),
     Spec("whisper_slow_ms", "float", 2500.0, lo=300.0, hi=60000.0),
     Spec("whisper_idle_s", "float", 180.0, lo=15.0, hi=3600.0),
+
+    # ---- 断句 / VAD / 播放（2.4 第二批）----
+    Spec("ptt_dev", "int", 0, lo=0, or_default=True),
+    Spec("ptt_max", "float", 30.0, lo=2.0, hi=120.0, or_default=True),
+    Spec("ptt_min", "float", 0.35, lo=0.1, hi=3.0, or_default=True),
+    Spec("mic_db", "float", -32.0, lo=-70.0, hi=-10.0),
+    Spec("loop_db", "float", -24.0, lo=-70.0, hi=-10.0),
+    Spec("min_speech", "float", 0.35, lo=0.15, hi=2.0),
+    Spec("max_speech", "float", 12.0, lo=4.0, hi=30.0),
+    Spec("end_silence", "float", 0.5, lo=0.25, hi=1.5),
+    Spec("pre_roll", "float", 0.25, lo=0.0, hi=1.0),
+    Spec("valley_win", "float", 2.5, lo=0.8, hi=8.0),
+    Spec("valley_gap", "float", 6.0, lo=2.0, hi=20.0),
+    Spec("spec_silence", "float", 0.18, lo=0.12, hi=0.6),
+    Spec("active_ms", "int", 120, lo=40, hi=1500, or_default=True),
+    Spec("speech_ratio", "float", 0.12, lo=0.02, hi=0.9),
+    Spec("duck", "float", 0.0, lo=0.0, hi=1.0),
+    Spec("gain", "float", 1.0, lo=0.1, hi=3.0),
+
+    # ---- 浮窗 / 弹幕 / 分人（2.4 第二批）----
+    Spec("hud_alpha", "int", 92, lo=20, hi=100),
+    Spec("hud_scale", "int", 100, lo=60, hi=200),
+    Spec("hud_rows", "int", 8, lo=1, hi=30),
+    Spec("danmaku_scale", "int", 100, lo=60, hi=200),
+    Spec("danmaku_alpha", "int", 100, lo=40, hi=100),
+    Spec("danmaku_speed", "float", 7.0, lo=2.5, hi=20.0, or_default=True),
+    Spec("danmaku_lanes", "int", 4, lo=2, hi=6, or_default=True),
+    Spec("danmaku_max", "int", 6, lo=1, hi=10, or_default=True),
+    Spec("spk_th", "float", 0.72, lo=0.4, hi=0.98, or_default=True),
+    Spec("spk_max", "int", 12, lo=2, hi=24, or_default=True),
+    Spec("spk_secs", "float", 2.0, lo=0.6, hi=6.0, or_default=True),
+    Spec("spk_tta", "bool", True),
 ]}
 
 
 def _apply(d: dict, s: Spec):
     cur = d.get(s.key, s.default)
     if s.kind == "float":
-        v = (cur or s.default) if s.or_default else cur
-        d[s.key] = max(s.lo, min(s.hi, float(v)))
+        v = float((cur or s.default) if s.or_default else cur)
+        if s.lo is not None:
+            v = max(s.lo, v)
+        if s.hi is not None:
+            v = min(s.hi, v)
+        d[s.key] = v
     elif s.kind == "int":
-        v = (cur or s.default) if s.or_default else cur
-        d[s.key] = int(max(s.lo, min(s.hi, int(v))))
+        v = int((cur or s.default) if s.or_default else cur)
+        if s.lo is not None:
+            v = max(s.lo, v)
+        if s.hi is not None:
+            v = min(s.hi, v)
+        d[s.key] = v
     elif s.kind == "bool":
         d[s.key] = bool(cur)
     elif s.kind == "str":

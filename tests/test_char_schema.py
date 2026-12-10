@@ -38,7 +38,12 @@ class TestSchemaEquivalence(unittest.TestCase):
     def test_per_key_extremes(self):
         for k, s in cs.SCHEMA.items():
             if s.kind in ("float", "int"):
-                for v in (s.lo - 1000, s.hi + 1000, s.default):
+                vals = [s.default]
+                if s.lo is not None:
+                    vals.append(s.lo - 1000)
+                if s.hi is not None:
+                    vals.append(s.hi + 1000)
+                for v in vals:
                     self._cmp({k: v})
                 self._cmp({k: str(s.default)})       # 字符串数字
                 if s.or_default:
