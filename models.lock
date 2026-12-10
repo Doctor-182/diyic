@@ -1,0 +1,17 @@
+# VRDub 模型权重锁（批次 3.2）
+# 权重不入库（太大）；此锁钉死 sha256+大小+来源，供 fetch_models.py --check 校验。
+# 镜像：huggingface.co 本机直连常被重置，hf-mirror.com 可用（实测 29MB/s）。
+# 格式：sha256  大小MB  路径  来源
+
+034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0  1447MB  models/asr/Qwen3-ASR-1.7B-Q5_K_M.gguf  hf:handy-computer/Qwen3-ASR-1.7B-gguf
+f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8  811MB  models/asr/Qwen3-ASR-0.6B-Q8_0.gguf  hf:handy-computer/Qwen3-ASR-0.6B-gguf
+8d18c94acb2addd042f97da63c98be144eafa76d0d9495177eab65130cf85129  987MB  models/tts/qwen3-tts-1.7b-base/Qwen3-TTS-12Hz-1.7B-Base-Q4_K_M.gguf  hf:ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF
+6fd65188839bcd6ecc91b277ad471e22a0edfada4699a0fe82f1165c18cfcce2  425MB  models/tts/qwen3-tts-1.7b-base/mmproj-Qwen3-TTS-12Hz-1.7B-Base-Q8_0.gguf  hf:ggml-org/Qwen3-TTS-12Hz-1.7B-Base-GGUF
+36c7d62510b41708edee2b850f642d2c164f5595da547552cea8e743c3abcd84  731MB  models/anime-whisper-ct2-int8/model.bin  hf:litagin/anime-whisper (CTranslate2 int8 转换)
+c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51  228MB  models/sensevoice/model.int8.onnx  hf:csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17
+2ef890f0212dbeb5684622c42c03b4df80ef4cc171da004d2ec754247a3cf3f9  80MB  models/spk/voxceleb.onnx  voxceleb 声纹模型（来源见 engines/speaker.py）
+03353b7ccece261223ad74de482eb7fcc7477214eae481e4202350529082258c  73MB  models/tts/piper/ja.onnx  hf:rhasspy/piper (ja)
+9929917bf8cabb26fd528ea44d3a6699c11e87317a14765312420be230be0f3d  60MB  models/tts/piper/zh.onnx  hf:rhasspy/piper (zh)
+48fc40f24f6d2a207a2b1091d3437eb3cc3eb6b676dc3ef9c37384005483683b  10MB  models/ocr/ch_PP-OCRv4_rec_infer.onnx  RapidAI/RapidOCR PP-OCRv4 rec
+e1075a67dba758ecfc7ebc78a10ae61c95ac8fb66a9c86fab5541e33f085cb7a  9MB  models/ocr/japan_rec.onnx  RapidOCR japan_rec
+d2a7720d45a54257208b1e13e36a8479894cb74155a5efe29462512d42f49da9  4MB  models/ocr/ch_PP-OCRv4_det_infer.onnx  RapidAI/RapidOCR PP-OCRv4 det

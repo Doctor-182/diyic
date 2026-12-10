@@ -59,8 +59,9 @@ av==19.0.2
 
 # ---- 本地 ASR（GGUF 档，transcribe.cpp）----
 transcribe_cpp==0.5.0
-# transcribe_cpp_native_cu12 为 native CUDA 提供者（无 dist-info，版本随 transcribe_cpp）；
-# 其 transcribe.dll 与 ggml-cuda.dll 需在 PATH，CUDA 运行库见下。
+# transcribe_cpp_native_cu12==0.5.0：native CUDA 提供者，wheel 在 GitHub releases（非 PyPI）：
+#   github.com/handy-computer/transcribe.cpp/releases/download/v0.5.0/transcribe_cpp_native_cu12-0.5.0-py3-none-win_amd64.whl
+# 其 transcribe.dll 与 ggml-cuda.dll 需在 PATH（只认 PATH），CUDA 运行库见下。
 
 # ---- CUDA 运行库（GGUF/whisper GPU；nvidia pip wheel）----
 nvidia-cublas-cu12==12.9.2.10
