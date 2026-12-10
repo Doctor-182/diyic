@@ -369,7 +369,7 @@ class StreamChain:
         if self.seg is not None:
             return self.seg
         if self.src_key == "mic":                     # A 链：我说中文 → 对方语种
-            sl, dl = self.cfg.get("src_lang", "zh"), self.cfg.get("dst_lang", "ja")
+            sl, dl = self.cfg.get("src_lang", "auto"), self.cfg.get("dst_lang", "ja")
         else:                                         # B 链：对方语种 → 中文
             # 注意：源语是「对方说的语言」in_lang，不是译文语言 sub_lang。
             # （这里曾经误用 sub_lang="zh"，一旦开启同语言直通，B 链就整条不翻译了）
@@ -427,11 +427,11 @@ class StreamChain:
         if not self.cfg.get("live", True):
             return
         # 找可提交的气口（标点 → 语气词 → 够长就整段）
-        cut = find_cut(text, len(st["committed"]), int(self.cfg.get("commit_chars", 3)))
+        cut = find_cut(text, len(st["committed"]), int(self.cfg.get("commit_chars", 8)))
         if cut <= len(st["committed"]):
             return
         piece = text[len(st["committed"]):cut]
-        if util.char_count(piece) < int(self.cfg.get("commit_chars", 3)):
+        if util.char_count(piece) < int(self.cfg.get("commit_chars", 8)):
             return
         st["committed"] = text[:cut]
         self._translate_speak(st, bseg, piece, final=False)
@@ -1231,7 +1231,7 @@ class StreamChain:
         """语速自适应：说得越快就越追；播放环积压了再加，让日语别越拉越远。"""
         from ..engines.mt import map_rate
         lo = float(self.cfg.get("rate_min", 0.92))
-        hi = float(self.cfg.get("rate_max", 1.14))
+        hi = float(self.cfg.get("rate_max", 1.12))
         cps = None
         try:
             if chars_hint and st.get("dur"):
@@ -1295,7 +1295,7 @@ class StreamChain:
         if self.player is not None:
             backlog = self.player.tts.level() / 48000.0
             if backlog > 1.2:
-                rate = max(rate, float(self.cfg.get("rate_max", 1.14)))
+                rate = max(rate, float(self.cfg.get("rate_max", 1.12)))
             elif backlog < 0.2:
                 rate = min(rate, 1.0)
         t0 = time.time()

@@ -130,7 +130,7 @@ class Segmenter:
 
         # 流式部分结果：只要还在说话，就按 partial_every 节奏把当前缓冲送一次，
         # 让「子句一说出口」就能被提交翻译（同传靠的就是这个）。
-        every = float(self.cfg.get("partial_every", 0.7) or 0)
+        every = float(self.cfg.get("partial_every", 0.55) or 0)
         if every > 0 and dur >= 0.45 and now - self.last_partial >= every:
             self.last_partial = now
             self._emit(now, "spec", dur, final=False)

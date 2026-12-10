@@ -204,7 +204,7 @@ class App:
         try:
             d = self.devices().get("out") or []
             nm = next((x.get("name", "") for x in d
-                       if int(x.get("index", -1)) == int(self.cfg.get("out_dev", 19))), "")
+                       if int(x.get("index", -1)) == int(self.cfg.get("out_dev", -1))), "")
             if "CABLE" in nm.upper():
                 util.log("VRChat 里「麦克风」必须选 CABLE Output (VB-Audio Virtual Cable)，"
                          "否则对方听不到日语合成音", "info", "boot")
@@ -499,7 +499,7 @@ class App:
         if len(dbs) < 20:
             return
         floor = dbs[len(dbs) // 2]
-        margin = float(self.cfg.get("noise_margin", 10.0))
+        margin = float(self.cfg.get("noise_margin", 12.0))
         key = "mic_db" if which == "mic" else "loop_db"
         old = float(self.cfg.get(key, -32.0))
         # 麦克风门限不低于 -46：头戴麦说话峰值远高于它，再往下压只会收进环境噪声
@@ -810,8 +810,8 @@ class App:
         return 0.0
 
     def _mem_watch(self):
-        soft = float(self.cfg.get("mem_soft_mb", 900.0))
-        hard = float(self.cfg.get("mem_hard_mb", 1500.0))
+        soft = float(self.cfg.get("mem_soft_mb", 2200.0))
+        hard = float(self.cfg.get("mem_hard_mb", 3600.0))
         peak = 0.0
         while not self._stop.is_set():
             self._stop.wait(15.0)
@@ -2204,7 +2204,7 @@ class App:
                     if self.player is not None:
                         self.player.push_tts_pcm(pcm, 24000)
                     else:
-                        dev = int(self.cfg.get("out_dev", 19))
+                        dev = int(self.cfg.get("out_dev", -1))
                         threading.Thread(target=lambda: audio.play_pcm(
                             dev, pcm, 24000, float(self.cfg.get("gain", 1.0)), log=util.log),
                             name="textsend", daemon=True).start()
