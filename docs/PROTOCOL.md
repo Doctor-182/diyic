@@ -89,7 +89,7 @@ body 一律是 JSON；**`/api/cfg` 的 body 就是 patch 本身**（`{"a_cloud_f
 {
   "id": "A-172",              // 链前缀 + 单调序号
   "chain": "A",               // A|B|C
-  "ts": 1732161234.5,         // 段尾定稿时刻（epoch 秒）
+  "ts": 1732161234500,       // 段尾定稿时刻（epoch 毫秒，bus.py 用 int(time.time()*1000)）
   "state": "asr",             // asr|mt|speak|play|done|refined|drop|err
   "src": "今日はちょっと遅れちゃった",
   "dst": "今天有点迟到了",
