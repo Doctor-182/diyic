@@ -28,6 +28,16 @@ _CT = {"html": "text/html; charset=utf-8", "js": "application/javascript; charse
        "png": "image/png", "json": "application/json; charset=utf-8"}
 
 
+def _safe_child(base: str, rel: str):
+    """把相对路径限制在 base 目录内，越界（../ 穿越）返回 None。供 /shot/ 等用。"""
+    name = os.path.normpath(rel).replace("\\", "/").lstrip("/")
+    fp = os.path.join(base, name)
+    b = os.path.abspath(base)
+    if os.path.abspath(fp).startswith(b + os.sep):
+        return fp
+    return None
+
+
 class H(BaseHTTPRequestHandler):
     app = None
     protocol_version = "HTTP/1.1"
@@ -142,8 +152,8 @@ class H(BaseHTTPRequestHandler):
             if path.startswith("/static/"):
                 return self._file(path[len("/static/"):])
             if path.startswith("/shot/"):                 # 浮窗自截图
-                fp = os.path.join(OUT, path[len("/shot/"):])
-                if os.path.exists(fp):
+                fp = _safe_child(OUT, path[len("/shot/"):])   # 目录约束，禁 ../ 穿越
+                if fp and os.path.exists(fp):
                     with open(fp, "rb") as fh:
                         return self._raw(fh.read(), "image/png")
             return self._json({"ok": False, "err": "not found"}, 404)
