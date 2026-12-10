@@ -3,6 +3,9 @@
    契约：docs/PROTOCOL.md v1（字段名一个字都不改）
    纯原生 JS / 无框架 / 无 CDN / 离线可用
    ========================================================================== */
+import { $, $$, clamp, rnd, pick, esc, pad2, fmtClock, fmtInt, fmtSec,
+         fmtRtf, setTx, fmtUp, langName } from "./js/util.js";
+
 (function () {
   "use strict";
 
@@ -12,38 +15,7 @@
   var BUILD = "2026-12-08 01:20";
 
   /* ------------------------------ 小工具 ------------------------------ */
-  var $ = function (s, r) { return (r || document).querySelector(s); };
-  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
-  var clamp = function (v, a, b) { return v < a ? a : (v > b ? b : v); };
-  var rnd = function (n) { return Math.random() * n; };
-  var pick = function (a) { return a[Math.floor(Math.random() * a.length)]; };
-
-  function esc(s) {
-    return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  }
-  function pad2(n) { return n < 10 ? "0" + n : "" + n; }
-  function fmtClock(ts) {
-    if (!ts) return "–";
-    var n = Number(ts);
-    if (!isFinite(n) || n <= 0) return "–";
-    // 协议写的是 epoch 秒，后端实际推的是毫秒；两种都吃
-    var d = new Date(n > 1e11 ? n : n * 1000);
-    if (isNaN(d.getTime())) return "–";
-    return pad2(d.getHours()) + ":" + pad2(d.getMinutes()) + ":" + pad2(d.getSeconds());
-  }
-  function fmtInt(v) { return (v === null || v === undefined || isNaN(v)) ? "–" : String(Math.round(v)); }
-  function fmtSec(ms) { return (ms === null || ms === undefined || isNaN(ms) || ms <= 0) ? "–" : (ms / 1000).toFixed(2); }
-  function fmtRtf(v) { return (v === null || v === undefined || isNaN(v) || v <= 0) ? "–" : Number(v).toFixed(2); }
-  function setTx(el, v) { if (el && el.textContent !== v) el.textContent = v; }
-  function fmtUp(sec) {
-    sec = Math.max(0, Math.floor(sec));
-    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
-    return (h ? h + "h " : "") + (h || m ? m + "m " : "") + s + "s";
-  }
-  function langName(l) {
-    return ({ zh: "中文", ja: "日语", en: "英语", auto: "自动" })[l] || (l ? String(l) : "?");
-  }
+  /* 纯工具函数已抽到 ./js/util.js（批次 4.1），由文件顶部 ES module import 引入。 */
 
   /* ------------------------------ 状态 ------------------------------ */
   var MAX_ROWS = 400;

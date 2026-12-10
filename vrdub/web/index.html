@@ -570,6 +570,7 @@
   (function next(i) {
     if (i >= cands.length) return;
     var s = document.createElement("script");
+    s.type = "module";          // 批次 4.1：app.js 拆成 ES module（原生、无构建）
     s.src = cands[i];
     s.onerror = function () { s.parentNode && s.parentNode.removeChild(s); next(i + 1); };
     document.body.appendChild(s);
