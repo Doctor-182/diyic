@@ -2,7 +2,7 @@
 ; VRDub 无言势 · 安装包脚本（Inno Setup 6）
 ;
 ; 由 tools\build_installer.py 调用，版本号从 vrdub\version.py 传进来：
-;   ISCC.exe /DAppVer=0.9.0 /DAppVerFull=0.9.0-dev /DProjRoot=X:\path\to\vrdub vrdub.iss
+;   ISCC.exe /DAppVer=1.0.0 /DAppVerFull=1.0.0 /DProjRoot=X:\path\to\vrdub vrdub.iss
 ;
 ; 设计取舍：
 ; - 默认装到 {autopf}\VRDub（管理员 = Program Files，普通用户 = LocalAppData\Programs），
@@ -12,10 +12,10 @@
 ; ============================================================================
 
 #ifndef AppVer
-  #define AppVer "0.0.0"
+  #define AppVer "1.0.0"
 #endif
 #ifndef AppVerFull
-  #define AppVerFull "0.0.0-dev"
+  #define AppVerFull "1.0.0"
 #endif
 #ifndef ProjRoot
   #define ProjRoot ".."

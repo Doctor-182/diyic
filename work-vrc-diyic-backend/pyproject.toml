@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vrdub"
-version = "0.9.0"
+version = "1.0.0"
 description = "VRChat 实时同传：中→日语音（克隆音色）+ 日→中字幕 + 屏幕文字 OCR"
 readme = "README.md"
 requires-python = ">=3.10"

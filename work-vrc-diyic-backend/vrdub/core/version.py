@@ -13,8 +13,8 @@ import sys
 APP_ID = "VRDub"
 APP_NAME = "VRDub 无言势"
 CODENAME = "无言势"
-VERSION = "0.9.0"          # 语义化：主.次.补丁；发版前手动抬
-CHANNEL = "dev"            # dev | beta | stable
+VERSION = "1.0.0"          # 语义化：主.次.补丁；发版前手动抬
+CHANNEL = "stable"         # dev | beta | stable
 BUILD = "20261125"         # 打包脚本会用构建时间覆盖
 
 def build_time() -> str:
@@ -27,7 +27,7 @@ def build_time() -> str:
         return "-"
 
 def short() -> str:
-    """页面/托盘提示用：0.9.0-dev。"""
+    """页面/托盘提示用：1.0.0。"""
     return f"{VERSION}-{CHANNEL}" if CHANNEL != "stable" else VERSION
 
 def full() -> str:
