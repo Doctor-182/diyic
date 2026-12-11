@@ -23,7 +23,4 @@ set "PYTHONIOENCODING=utf-8"
 rem 关闭 Python 输出缓冲，日志能实时刷出来
 set "PYTHONUNBUFFERED=1"
 
-rem 显式告诉程序“程序根目录在哪”
-set "VRDUB_ROOT=%ROOT%"
-
 exit /b 0

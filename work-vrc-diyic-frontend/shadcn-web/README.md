@@ -22,13 +22,12 @@
 # Windows PowerShell：进入后端目录后执行
 cd .\work-vrc-diyic-backend
 $env:PYTHONPATH = (Get-Location).Path
-$env:VRDUB_ROOT = (Get-Location).Path
 $env:PYTHONIOENCODING = 'utf-8'
 $env:PYTHONUNBUFFERED = '1'
 python -m vrdub.app
 ```
 
-后端只监听本机 `http://127.0.0.1:8899/`，不会自动打开浏览器。等 `/api/health` 能看到 JSON，再启动新前端。
+后端只监听本机 `http://127.0.0.1:8899/`，不会自动打开浏览器。配置、数据、日志固定写在后端目录的 `.config`、`.data`、`.log`，不需要设置 `VRDUB_ROOT` 或 `VRDUB_HOME`。等 `/api/health` 能看到 JSON，再启动新前端。
 
 ## 3. 启动新前端
 

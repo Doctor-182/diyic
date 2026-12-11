@@ -58,7 +58,8 @@ try:                      # 有项目就能找到用户目录；单独拷走也�
     _CONFIG_DIR = _paths.CONFIG_DIR
     _ENV_FILE = _paths.ENV_FILE
 except Exception:         # noqa: BLE001
-    _CONFIG_DIR = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "VRDub", "config")
+    # relay 单独拷走后，以脚本所在后端目录为准，不再依赖 %LOCALAPPDATA%。
+    _CONFIG_DIR = os.path.join(ROOT, ".config")
     _ENV_FILE = os.path.join(_CONFIG_DIR, ".env.local")
 
 DEFAULT_CFG = os.path.join(_CONFIG_DIR, "relay.json")

@@ -3,9 +3,9 @@
 
     python -m vrdub.pipeline.bench --dev          设备闭环：TTS 播进虚拟线，再从虚拟线录回来
     python -m vrdub.pipeline.bench --lat 5        延迟实测：A 链（中→日，出声）与 B 链（日→中，只出字幕）
-    python -m vrdub.pipeline.bench --all          两样都做，结果写 out/bench.md
+    python -m vrdub.pipeline.bench --all          两样都做，结果写 .data/bench.md
 
-素材优先用 out/clips/*.wav；没有就用 TTS 现合成并缓存（同一批素材反复测才有可比性）。
+素材优先用 .data/clips/*.wav；没有就用 TTS 现合成并缓存（同一批素材反复测才有可比性）。
 喂音频走 10 ms 一块的真实节拍，所以 VAD / 分句 / 并发都是真的在跑，不是离线跑批。
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ from vrdub.asr.asr import Transcriber
 from vrdub.audio.vad import Segmenter
 
 ROOT = cfgmod.ROOT
-OUT = cfgmod.OUT            # 用户目录下的 out（%LOCALAPPDATA%\VRDub\out）
+OUT = cfgmod.OUT            # 后端目录下的 .data（截图、语料、bench 报告）
 CLIPS = os.path.join(OUT, "clips")
 
 ZH = [

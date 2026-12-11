@@ -2,7 +2,7 @@
 """聊天笔记的 SQLite 存储层。
 
 这个模块只做三件事：
-1. 在用户目录里维护一个单文件 SQLite 数据库（不需要安装 MySQL/PostgreSQL）；
+1. 在后端目录 `.data` 里维护一个单文件 SQLite 数据库（不需要安装 MySQL/PostgreSQL）；
 2. 把 B 链最终字幕按天归档成一篇笔记，并支持标签、备注、图片、回收站和检索；
 3. 给 `app.py`/`server.py` 提供同步的 `api_*` 可直接转发的数据。
 

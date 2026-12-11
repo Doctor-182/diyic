@@ -1,13 +1,13 @@
 # VRChat 实时同传（vrdub）
 
 把我说的中文（或自动识别到的其它语言）**边说边用目标语说出来**（我的克隆音色，默认日语），把对方说的多语**实时变中文字幕**，对方打的字**识别成中文显示在网页上**。
-延迟：**我说完最后一句 → 对方听到日语，中位 0.46–0.85 s，长句最差 p90 1.1–2.7 s（最好的一句 0.17 s，部分句子我还没说完就开口了）**；对方说完 → 中文字幕 **0.30 s**。这是本机 8 次评测的分布（p50 0.46 / 0.48 / 0.55 / 0.63 / 0.84 / 0.85 / 1.38 s；p90 1.11–2.73 s），抖动几乎全来自云端 ASR 与 TTS 首包（ASR 0.4–3.2 s、TTS 0.74–1.20 s），逐句数据在 `out/bench.md`。
+延迟：**我说完最后一句 → 对方听到日语，中位 0.46–0.85 s，长句最差 p90 1.1–2.7 s（最好的一句 0.17 s，部分句子我还没说完就开口了）**；对方说完 → 中文字幕 **0.30 s**。这是本机 8 次评测的分布（p50 0.46 / 0.48 / 0.55 / 0.63 / 0.84 / 0.85 / 1.38 s；p90 1.11–2.73 s），抖动几乎全来自云端 ASR 与 TTS 首包（ASR 0.4–3.2 s、TTS 0.74–1.20 s），逐句数据在 `.data/bench.md`。
 
-前后端分开启动：在 `work-vrc-diyic-backend` 目录设置 `PYTHONPATH`、`VRDUB_ROOT`、`PYTHONIOENCODING`、`PYTHONUNBUFFERED` 后执行 `python -m vrdub.app`，后端监听 `http://127.0.0.1:8899/`（具体命令见 `docs/004_快速使用.md`）；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
+前后端分开启动：在 `work-vrc-diyic-backend` 目录设置 `PYTHONPATH`、`PYTHONIOENCODING`、`PYTHONUNBUFFERED` 后执行 `python -m vrdub.app`，后端监听 `http://127.0.0.1:8899/`（具体命令见 `docs/004_快速使用.md`）；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
 
-> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`，统一用 `pip install -r requirements.txt` 安装到当前 Python 环境）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `%LOCALAPPDATA%\VRDub\config\.env.local`（首次启动会把项目目录里的 `.env.local` 自动搬过去），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
+> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`，统一用 `pip install -r requirements.txt` 安装到当前 Python 环境）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `work-vrc-diyic-backend\.config\.env.local`（首次启动会把旧用户目录和项目目录里的 `.env.local`、配置与 SQLite 数据库搬到后端 `.config` / `.data`），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
-> **用户数据在哪**：配置 `%LOCALAPPDATA%\VRDub\config\settings.json`、日志 `%LOCALAPPDATA%\VRDub\logs\`、截图与语料 `%LOCALAPPDATA%\VRDub\out\`。程序目录只读也能跑（装在 `C:\Program Files` 里不会丢配置），整个 `VRDub` 目录删掉等于恢复出厂。
+> **用户数据在哪**：配置 `work-vrc-diyic-backend\.config\settings.json`、日志 `work-vrc-diyic-backend\.log\`、截图与语料 `work-vrc-diyic-backend\.data\`。源码运行时这三个目录都在后端根目录，安装版则在安装目录，不再写用户目录；删掉它们等于恢复出厂。
 
 ---
 
@@ -52,9 +52,9 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 
 **退出与重启**：直接运行时按 `Ctrl`+`C` 停止；进程异常退出后重新执行 `python -m vrdub.app`。项目不提供启动器脚本，也不再有自动重启包装器。后端自带内存看门狗：占用过 2200 MB 先把本地识别模型（228 MB）放掉，过 3600 MB 就主动退出（比被系统强杀干净）。想改阈值：前端配置中心 `mem_soft_mb` / `mem_hard_mb`。
 
-**只能起一个**：重复执行 `python -m vrdub.app` 不会再起第二个后端（独占文件锁在用户目录 `out/vrdub.lock`），第二份只打印已有 API 地址并退出，不会打开浏览器。
+**只能起一个**：重复执行 `python -m vrdub.app` 不会再起第二个后端（独占文件锁在 `.data/vrdub.lock`），第二份只打印已有 API 地址并退出，不会打开浏览器。
 
-**日志**：所有日志写进 `%LOCALAPPDATA%\VRDub\out\srv.log`（单文件超 8 MB 自动改名 `.1` 并保留一份），后端窗口关了也能事后查。
+**日志**：所有日志写进 `work-vrc-diyic-backend\.log\srv.log`（单文件超 8 MB 自动改名 `.1` 并保留一份），后端窗口关了也能事后查。
 
 ---
 
@@ -97,8 +97,8 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
   每次按下日志里都有一行 `[key] 按下 小键盘+`，`/api/state` 的 `key` 字段带最后按下的键与时间戳——按了没反应先看这两处。
 - **弹幕**：已取消；网页“实时转译”页直接显示原文、译文与延迟，不再向屏幕叠加弹幕。
 - **chatbox**：只把 **A 链的目标语译文**写进 VRChat 聊天框（整句定稿后发一次，144 字上限，5 条/5 秒限速）；B 链译文绝不进 chatbox。
-- **聊天笔记**：网页“语言学习”页把 **B 链最终字幕**按天写进本机 `SQLite`（`%LOCALAPPDATA%\VRDub\notes.db`），默认关闭自动归档；支持标签、备注、截图、日期/关键词检索与回收站恢复，不需要另装数据库。
-- **界面主题**：网页“更换主题”页提供 `7` 套 `shadcn/ui` 官方基础色，另支持上传小于 `1 GB` 的图片或视频作为整页背景；媒体存进本机 `SQLite`（`%LOCALAPPDATA%\VRDub\theme_media.db`），不需要对象存储或额外数据库。
+- **聊天笔记**：网页“语言学习”页把 **B 链最终字幕**按天写进本机 `SQLite`（`work-vrc-diyic-backend\.data\notes.db`），默认关闭自动归档；支持标签、备注、截图、日期/关键词检索与回收站恢复，不需要另装数据库。
+- **界面主题**：网页“更换主题”页提供 `7` 套 `shadcn/ui` 官方基础色，另支持上传小于 `1 GB` 的图片或视频作为整页背景；媒体存进本机 `SQLite`（`work-vrc-diyic-backend\.data\theme_media.db`），不需要对象存储或额外数据库。
 
 ### 音色克隆（用你自己的声音说目标语）
 
@@ -115,7 +115,7 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 - 服务商端点分两种：**套餐端点（token-plan）没有音色复刻模型**（真打会 404，Model not exist.），**按量端点（dashscope）有**。所以默认 voice_clone_endpoint=auto：先试套餐，遇到 404 就在本进程内记住、之后直接走按量，不再白跑。要强制指定就设 plan 或 payg。
 - 克隆走按量端点时用 DASHSCOPE_PAYG_KEY（可能计费）；这个 key 没配就只剩套餐端点，克隆会失败——控制台「密钥」卡填的是套餐 key，按量 key 要在 .env.local 里另填。
 - 录到静音**不会白花钱**：样本近乎静音（< -46 dBFS）直接拒，并提示「先确认麦克风选对了、对着它说话再录」。
-- 克隆出的音色存在 %LOCALAPPDATA%\VRDub\config\settings.json 的 voices_custom 里（最多 24 个），音色卡上带 **×** 可以删（本地删 + 云端尽力删）。
+- 克隆出的音色存在 work-vrc-diyic-backend\.config\settings.json 的 voices_custom 里（最多 24 个），音色卡上带 **×** 可以删（本地删 + 云端尽力删）。
 - 音色只影响 **A 链（我说→目标语）**；B/C 链是字幕，不合成。
 
 ### 人设（口吻）
@@ -148,7 +148,7 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 2. `llama-tts.exe` CLI 留作兜底：常驻服务起不来才会用，**每句一个新进程**，光载入约 4.6 s（冷读盘 28–34 s）。切引擎/关开关/退出时会把它收掉（后端重启后成了孤儿也能按端口找回来收掉）。
 3. 默认参数是陷阱：`-c 0` 时 vocoder 一项要 8.8 s（整句 59 s）。精简档写死在 `vrdub/tts/tts_local.py` 的 `build_cmd()` / `server_args()` 里，别在别处再拼一遍。
 
-参考样本怎么来的：`01_t3_上传素材_五素材按SNR_28.40s.wav`（24 kHz / 28.4 s）按静音切成 7 段，取第 3 段 **6.25 s / −18 dBFS**（有起伏、不像念稿）；文本由 SenseVoice 与 Qwen3-ASR-1.7B **逐字一致**才敢用。样本落在 `%LOCALAPPDATA%\VRDub\config\voice\ref.wav` + `ref.txt`，换样本可以 `POST /api/tts_local {"action":"set","ref":"<wav>","text":"<参考文本>"}`，或直接替换这两个文件。
+参考样本怎么来的：`01_t3_上传素材_五素材按SNR_28.40s.wav`（24 kHz / 28.4 s）按静音切成 7 段，取第 3 段 **6.25 s / −18 dBFS**（有起伏、不像念稿）；文本由 SenseVoice 与 Qwen3-ASR-1.7B **逐字一致**才敢用。样本落在 `work-vrc-diyic-backend\.config\voice\ref.wav` + `ref.txt`，换样本可以 `POST /api/tts_local {"action":"set","ref":"<wav>","text":"<参考文本>"}`，或直接替换这两个文件。
 
 显存不够时（看门逻辑在 `vram.py`，地板 2600 MiB）本地档会直接拒绝并说明还差多少；要腾地方就把识别切到 `sv`（0 显存）—— 两者不要同时挂在 8 GB 卡上。常驻服务开着的时候，「剩余显存」会把它自己占的那 2600 MiB 加回来（否则服务一开就把自己判成装不下）。
 
@@ -303,7 +303,7 @@ CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库�
 - 模型：`models/spk/voxceleb.onnx`（ECAPA-TDNN VoxCeleb，80 MB，前处理折进图，输入就是原始 16 kHz 波形，输出 192 维向量）。
 - 时机：VAD 已经切好段，段定稿后把**同一段音频**丢进独立线程算向量（2 线程 ONNX 最快；实测空闲 77–122 ms/段，VRChat + qwen17 同跑时 385–445 ms）。字幕照常先出，编号等到算完再补，网页里的同一句会原地更新。
 - 判定：余弦 ≥ `spk_th`（默认 0.72）归最近的簇，否则开新簇；簇中心 EMA 0.3 慢慢跟。
-- **人名与存档**：名单落在 `%LOCALAPPDATA%\VRDub\config\speakers.json`（中心向量 + 编号 + 名字 + 段数 + 最后出现），重启程序、重启电脑都还在，起过名字的**永不被淘汰**。B 链卡下面一行可以选人起名：左下拉选「阿明 · 42 段」，中间填名字点「保存」，字幕立刻从 `3 …` 变成 `阿明 …`（同一行原地换字）；「删掉这位」只忘掉一个人，「全清」整个重来。
+- **人名与存档**：名单落在 `work-vrc-diyic-backend\.config\speakers.json`（中心向量 + 编号 + 名字 + 段数 + 最后出现），重启程序、重启电脑都还在，起过名字的**永不被淘汰**。B 链卡下面一行可以选人起名：左下拉选「阿明 · 42 段」，中间填名字点「保存」，字幕立刻从 `3 …` 变成 `阿明 …`（同一行原地换字）；「删掉这位」只忘掉一个人，「全清」整个重来。
 - **人来人往**：簇满（`spk_max`，默认 12、上限 24）时不硬塞给最像的人，而是**淘汰「没起名且最久没出现」的那一位**把位置让给新声音；起过名的人走了再回来（余弦够）还是原来那个号。
 - 面板：「B 链」卡里 `data-cfg="spk_on"` 开关 + 状态行（`分人：5 人（3 个有名）· 42 段 · 101 ms`），「延迟阀 / 窗口」卡里有 `spk_th`（0.40–0.98）/ `spk_max`（2–24）/ `spk_secs`（0.6–6）三个旋钮，全部热生效。
 - 调参口径：同一个人被拆成两个号 → `spk_th` 往 0.65 降（或让「合并」把碎簇收掉）；两个人并成一个号 → 往 0.78 提；嫌吃 CPU → `spk_secs` 降到 1.0 或关掉开关。
@@ -392,11 +392,11 @@ python tools/asr_ab.py --list
 
 ### 质量靠真话来测，不靠合成素材
 
-`out/clips/*.wav` 是 TTS 合成的干净音频——拿它测引擎，所有引擎都是 1.00，那测的是「读不读得懂清晰合成音」，不是「我在 VRChat 里说话它听不听得清」。真判据只能用真人真麦真房间的音频，所以加了两块：
+`.data/clips/*.wav` 是 TTS 合成的干净音频——拿它测引擎，所有引擎都是 1.00，那测的是「读不读得懂清晰合成音」，不是「我在 VRChat 里说话它听不听得清」。真判据只能用真人真麦真房间的音频，所以加了两块：
 
 | 键 | 作用 |
 |---|---|
-| `asr_capture`（默认 false） | 每条定稿段落连同识别文本存到 `out/corpus/<日期>/`（wav + json），正常说话就会攒 |
+| `asr_capture`（默认 false） | 每条定稿段落连同识别文本存到 `.data/corpus/<日期>/`（wav + json），正常说话就会攒 |
 | `tools/asr_ab.py` | 在攒下的真话上 A/B 两个引擎：`python tools/asr_ab.py sensevoice whisper-anime` |
 
 `asr_ab.py` 逐条打印两条引擎的耗时与互相相似度，**相似度 < 0.9 的那几条单独标出来**——那才是值得人耳判断的句子（一致的部分不用听）。汇总给均值 / p90 / 与线上引擎一致率。
@@ -445,16 +445,16 @@ python tools/asr_ab.py --list
 | 现象 | 看这里 | 处理 |
 |---|---|---|
 | 前端右上角是「连不上后端 · 第 N 次重试」 | 后端没起或正在重启；先在 `work-vrc-diyic-backend` 执行 `python -m vrdub.app`，确认 `http://127.0.0.1:8899/api/health` 返回 `ok` | 前端不会拿假数据顶替：所有操作都要经后端 API，后端未启动时只显示错误 |
-| 前端打不开（浏览器「无法连接」） | 先看 `http://127.0.0.1:3399` 是否在监听，再看 `%LOCALAPPDATA%\VRDub\out\srv.log` 尾部 | 先看后端：`Get-NetTCPConnection -LocalPort 8899`；后端没起就在 `work-vrc-diyic-backend` 里执行 `python -m vrdub.app` |
+| 前端打不开（浏览器「无法连接」） | 先看 `http://127.0.0.1:3399` 是否在监听，再看 `work-vrc-diyic-backend\.log\srv.log` 尾部 | 先看后端：`Get-NetTCPConnection -LocalPort 8899`；后端没起就在 `work-vrc-diyic-backend` 里执行 `python -m vrdub.app` |
 | 前端打不开（页面能开但是白的） | 浏览器 F12 的 Console/Network | 前端由 `Next.js` 提供，检查 `work-vrc-diyic-frontend/shadcn-web` 的 `npm run dev` 终端是否报错；后端 `8899` 不再提供 `/` 或 `/static/*` |
-| 「麦克风打不开」 | 控制台红色徽章 + `out/err.log` | 设备被别的软件独占（VRChat / Discord / OBS）；关掉占用者，或在设备下拉里换一个 |
+| 「麦克风打不开」 | 控制台红色徽章 + `.log/err.log` | 设备被别的软件独占（VRChat / Discord / OBS）；关掉占用者，或在设备下拉里换一个 |
 | 对方听不到目标语（默认日语） | 「试听」有没有声 | 没声 = 输出设备不是 `CABLE Input`；有声 = VRChat 麦克风没选 `CABLE Output` |
 | 目标语一直不说 | 表格里 A 链段停在 `mt`/`tts` | 网络或额度；看日志里的 `HTTP 4xx` |
 | 重启后声音串了（日语放给自己听 / 对方一句没收到） | 启动日志的三行 `播放开` `监听开` `采集开 mic` | Windows 每次启动重排设备序号，**号码还活着、通道数也对，校验拦不住**。现在按**名字**绑（`dev_names`）：正确应看到 `播放开 #n CABLE Input`、`采集开 mic #n 麦克风 (你的耳机)`、`监听开 #n 扬声器`。名字对不上时控制台重选一次设备即可（重选会同时记住名字） |
 | 精修很慢又没改字 | `/api/state` 的 `last[].refine_ms` | 云端精修抖动可达 9 s；急的话把 `asr_refine` 设 `off`，或设 `whisper` 用本地显卡（0.31–0.35 s，代价 1.1 GB 显存） |
 | B 链没反应 | 先看 `/api/state` 的 `loop.alive` | `false` = 没连上 VRChat（日志「VRChat 进程回环没连上」）；`true` 但 `stat.blocks` 不涨 = VRChat 没在出声；想退回设备采集就把 `loop_src` 设成 `device` |
 | C 链不认识字 | 控制台“屏幕识别”页 | 把 `ocr_region` 只对准气泡那一块，别整屏（整屏会降频到 2 s 一帧） |
-| 声音一顿一顿 | `out/bench.md` 的实时率 | 实时率 > 1 说明合成跟不上说话速度，把语速调 1.1 或人设换短句 |
+| 声音一顿一顿 | `.data/bench.md` 的实时率 | 实时率 > 1 说明合成跟不上说话速度，把语速调 1.1 或人设换短句 |
 | B 链整段没字幕、日志全是「太安静弃段」 | 日志里的门限行 | 放歌/连续人声时本底很高，旧版会把门限顶到 -18 dB 把正常句子全丢掉（已修：上界 -30 dB，音源吵时门限贴本底）。仍然丢就手动 `cfg loop_db=-30` |
 | A 链把我的话翻成乱七八糟 | 日志里 `收到日语（我说的是中文）` | 耳机漏音被麦克风收进去了（它以为是我在说日语）。这段会被直接丢掉；要么戴紧耳机、要么把系统音量降一点 |
 | chatbox 里冒出别人的歌词 | 日志 `[osc] chatbox` | 旧版出声关着也会发（已修：只有真的念出来、且不是回声/漏音时才发） |
@@ -481,7 +481,9 @@ docs/               001 内容分析、002 工艺排查、003 链路追踪、004
 models/              本地模型：sensevoice/、ocr/
 tools/               开发期探针（mt_quality / tts_micro / live_loop / ocr_probe …）
 tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用子密钥打你的网关
-out/                 评测报告、截图、录音、日志
+.config/             配置与密钥
+.data/               评测报告、截图、录音、语料
+.log/                运行日志
 ```
 
 ---
@@ -496,7 +498,7 @@ out/                 评测报告、截图、录音、日志
 5. **单机单实例**：PortAudio 全局单例，不要同时开两个后端进程。
 6. **C 链（屏幕 OCR）还没做好**：链路是通的（截图→识别→翻译→网页显示），但只在小窗口截图上验证过；跟着画面变化连续识别、多语种切换、游戏内复杂背景都还没调稳。所以默认 **`ocr_on=false`**。现状与缺口见本节第 4 条。
 7. **音色克隆还不完善**：录音→转码→上传→训练轮询→切音色这条链能跑通，但样本处理只做了「下混 + 24 kHz 重采样 + 峰值归一（上限 +30 dB）」，没有降噪、没有静音裁边、没有多段拼接；克隆音色在长句/情绪句上的稳定性也没做过主观评测。另外**套餐 key 不支持音色复刻模型**（HTTP 404 `Model not exist.`），会自动转按量 key，没配按量 key 就会失败。
-8. **没有托盘、没有自更新**：退出就是关掉后端；升级要重新下安装包（配置和日志在用户目录，不会丢）。
+8. **没有托盘、没有自更新**：退出就是关掉后端；升级要重新下安装包（配置、数据、日志都在安装目录，不会丢）。
 9. **GGUF 三档默认不在安装包里**：运行库（transcribe_cpp + CUDA 版 DLL）1.0 GB、三个模型 3.1 GB，全塞进去安装包会从 264 MB 涨到 1.5 GB 以上，所以默认只装 SenseVoice（252 MB）。要用 Qwen3-ASR / Fun-ASR：跑一次 `python tools\fetch_asr_models.py --all`，或者自建时用 `tools\build_exe.py --with-gguf`。另外 **CUDA 版本吃显存档位**：1.7B 常驻 1441 MiB，VRChat 自己在 8 GB 卡上已经占 4.4–4.6 GB，切之前先看一眼控制台「系统」卡里的显存。
 10. **一次只能驻留一个 GGUF 档**（这是设计，不是缺陷）：切档要重新载入，1.7B 约 2.8 s，期间那一段识别走本地 SenseVoice 兜底。
 
@@ -508,7 +510,7 @@ out/                 评测报告、截图、录音、日志
 
 **仓库里有什么**：源码 `vrdub/`、脚本 `scripts/`、工具 `tools/`、真值表 `tests/`、文档 `docs/`、模型配置与词表、`pyproject.toml` / `requirements.txt`。提交只有 1.5 MB 量级。
 
-**仓库里没有什么**（`.gitignore` 挡住）：权重 `models/**/*.onnx|bin`、运行产物 `out/ dist/`、日志、以及**任何密钥**——`.env.local` 永不入库，模板是 `.env.example`。
+**仓库里没有什么**（`.gitignore` 挡住）：权重 `models/**/*.onnx|bin`、运行产物 `.config/ .data/ .log/ dist/`、日志、以及**任何密钥**——`.env.local` 永不入库，模板是 `.env.example`。
 
 **别人拿到手怎么跑**：
 
@@ -517,10 +519,9 @@ git clone <仓库地址> vrdub
 cd vrdub\work-vrc-diyic-backend
 py -3.12 -m venv .venv && .venv\Scripts\pip install -r requirements.txt
 python tools\fetch_models.py --check     :: 缺什么会列出来
-mkdir "%LOCALAPPDATA%\VRDub\config" 2>nul
-copy .env.example "%LOCALAPPDATA%\VRDub\config\.env.local"  :: 填自己的 DASHSCOPE_TOKENPLAN_KEY
+mkdir ".config" 2>nul
+copy .env.example ".config\.env.local"  :: 填自己的 DASHSCOPE_TOKENPLAN_KEY
 set "PYTHONPATH=%CD%"
-set "VRDUB_ROOT=%CD%"
 set "PYTHONIOENCODING=utf-8"
 set "PYTHONUNBUFFERED=1"
 python -m vrdub.app
@@ -531,13 +532,13 @@ cd ..\work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 
 模型权重（228 MB + 9 MB）放 GitHub Release 附件或网盘，解压到 `models/` 即可；`tools/fetch_models.py` 能自动下 OCR 那两个。
 
-**他的配置与他自己的 key**：默认读 `%LOCALAPPDATA%\VRDub\config\`，跟我们本机完全隔离；他的设备序号、他的 key、他的日志都在他自己的用户目录里，不会串。
+**他的配置与他自己的 key**：默认读后端根目录的 `.config\`，配置、数据、日志都跟这一份后端目录走；换一份目录部署就是另一套设备序号和 key，不会串。
 
 ### 密钥：仓库和安装包里永远没有
 
 这一点是硬约束，不是习惯：
 
-- **代码里没有任何 key**。key 只从一个文件读：`%LOCALAPPDATA%\VRDub\config\.env.local`，这个路径被 `.gitignore` 排除，`packaging\vrdub.iss` 也不打包它（安装包里只有 `.env.example` 形状说明）。
+- **代码里没有任何 key**。key 只从一个文件读：`work-vrc-diyic-backend\.config\.env.local`，这个路径被 `.gitignore` 排除，`packaging\vrdub.iss` 也不打包它（安装包里只有 `.env.example` 形状说明）。
 - **安装包 exe 不内置 key**：朋友装完是「未配置」状态，云端功能不可用，本地识别照常出字。
 - **朋友怎么填**：装完打开控制台 → 右侧「密钥」卡 → 粘贴你给他的 key（`sk-` 开头）→ 保存。保存时后端会真的打一次 `max_tokens=1` 的 chat 请求做自检，返回「自检正常」才算通，**不用重启**。也可以直接写 `.env.local`（`DASHSCOPE_TOKENPLAN_KEY=sk-他自己的key`）。
 - **自查有没有漏**（提交前、发包前都能跑）：
@@ -567,12 +568,12 @@ cd ..\work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 | 装完占地 | **591 MB**（程序 + `_internal` + 内置模型 252.7 MB） |
 | 首次启动 | 3–5 s 载入 SenseVoice，随后 `/api/health` 就绪 |
 | 装在哪 | `%LOCALAPPDATA%\Programs\VRDub`（默认，可选） |
-| 用户数据 | `%LOCALAPPDATA%\VRDub\`，卸载时问一句要不要一起删 |
+| 用户数据 | 安装目录的 `.config\`、`.data\`、`.log\`，卸载时问一句要不要一起删 |
 
 **安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 9 个依赖）、`models\` 里识别的 8 个权重、图标与版本资源。新版前端不随安装包分发，朋友需要另外拿到 `work-vrc-diyic-frontend/shadcn-web` 并执行 `npm install && npm run build`。
 
-**安装包里没有什么**：任何密钥。装完第一次开要填一次 key（前端控制台底部「密钥」卡，粘贴 + 保存 → 自动写进 `%LOCALAPPDATA%\VRDub\config\.env.local` 并当场自检 HTTP 200）。
+**安装包里没有什么**：任何密钥。装完第一次开要填一次 key（前端控制台底部「密钥」卡，粘贴 + 保存 → 自动写进安装目录 `.config\.env.local` 并当场自检 HTTP 200）。
 
 **不再有 UI 子进程**：浮窗、弹幕、悬浮球、说话人窗口和区域框选器全部移除，后端只保留一条 Python 主进程；网页控制台是唯一的 UI。
 
-**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就按 `docs/004_快速使用.md` 设置环境变量后执行 `python -m vrdub.app`，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套用户目录。
+**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就按 `docs/004_快速使用.md` 设置环境变量后执行 `python -m vrdub.app`，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套 `.config`、`.data`、`.log`。

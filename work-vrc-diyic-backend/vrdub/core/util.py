@@ -13,13 +13,15 @@ from collections import deque
 
 import numpy as np
 
-# 日志、截图、报告都写到用户目录（%LOCALAPPDATA%\VRDub\out），程序目录不再被写。
+# 截图、语料、报告写到后端目录的 `.data`；日志单独写到 `.log`，方便整体清理。
 from vrdub.core import paths as _paths
 
 _paths.ensure()
 OUT = _paths.OUT
+LOG_DIR = _paths.LOG_DIR
 try:
     os.makedirs(OUT, exist_ok=True)
+    os.makedirs(LOG_DIR, exist_ok=True)
 except Exception:                       # noqa: BLE001
     pass
 
@@ -37,9 +39,9 @@ def add_sink(fn):
 
 
 def dbg(text: str):
-    """异常堆栈落到 out/err.log（诊断用，不进日志环、不污染界面）。"""
+    """异常堆栈落到 `.log/err.log`（诊断用，不进日志环、不污染界面）。"""
     try:
-        with open(os.path.join(OUT, "err.log"), "a", encoding="utf-8") as fh:
+        with open(os.path.join(LOG_DIR, "err.log"), "a", encoding="utf-8") as fh:
             fh.write(f"\n[{time.strftime('%H:%M:%S')}] {text}")
     except Exception:
         pass
@@ -59,7 +61,7 @@ def rotate_logs(limit_mb: float = None):
     lim = (LOG_MAX_MB if limit_mb is None else float(limit_mb)) * 1024 * 1024
     done = []
     for name in LOG_FILES:
-        p = os.path.join(OUT, name)
+        p = os.path.join(LOG_DIR, name)
         try:
             if not os.path.exists(p) or os.path.getsize(p) <= lim:
                 continue
@@ -112,7 +114,7 @@ def log(msg, lv: str = "info", tag: str = ""):
     try:
         global _LOG_FH, _LOG_PATH
         if _LOG_FH is None:
-            _LOG_PATH = os.path.join(OUT, "srv.log")
+            _LOG_PATH = os.path.join(LOG_DIR, "srv.log")
             _LOG_FH = open(_LOG_PATH, "a", encoding="utf-8", buffering=1)
         if _LOG_FH.tell() > 5 * 1024 * 1024:
             try:

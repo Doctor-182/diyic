@@ -6,7 +6,7 @@
 ;
 ; 设计取舍：
 ; - 默认装到 {autopf}\VRDub（管理员 = Program Files，普通用户 = LocalAppData\Programs），
-;   因为程序本体只读，配置/日志/模型缓存全在 %LOCALAPPDATA%\VRDub，UAC 不弹也能用。
+;   配置、日志、模型缓存都放在安装目录的 .config/.log/.data，跟着这一份程序走。
 ; - 模型（252 MB）直接塞进安装包：朋友那边不联网、不用 pip、不用配 PYTHONPATH。
 ; - 卸载时问一句"要不要连配置和日志一起删"，默认不删（重装不用重新配）。
 ; ============================================================================
@@ -95,7 +95,7 @@ var
   Home: String;
 begin
   Result := True;
-  Home := ExpandConstant('{localappdata}\VRDub');
+  Home := ExpandConstant('{app}');
   if DirExists(Home) then
     KeepUserData := MsgBox('要连配置、日志和缓存一起删掉吗？' + #13#10 + #13#10 +
       '选"是"= 删干净（下次装要重新填 key、重选设备）' + #13#10 +
@@ -110,8 +110,10 @@ begin
   begin
     if not KeepUserData then
     begin
-      Home := ExpandConstant('{localappdata}\VRDub');
-      DelTree(Home, True, True, True);
+      Home := ExpandConstant('{app}');
+      DelTree(Home + '\.config', True, True, True);
+      DelTree(Home + '\.data', True, True, True);
+      DelTree(Home + '\.log', True, True, True);
     end;
   end;
 end;

@@ -210,18 +210,16 @@ def dir_size(path: str) -> float:
 
 
 def smoke() -> bool:
-    """真空跑一次：独立用户目录，等 /api/health，再收尸。"""
+    """真空跑一次：产物目录自己生成 `.config/.data/.log`，等 /api/health，再收尸。"""
     exe = os.path.join(APP_DIR, "VRDub.exe")
     if not os.path.isfile(exe):
         log("没有 %s" % exe)
         return False
-    home = os.path.join(ROOT, "build", "smoke_home")
-    shutil.rmtree(home, ignore_errors=True)
-    os.makedirs(home, exist_ok=True)
+    for local_dir in (".config", ".data", ".log"):
+        shutil.rmtree(os.path.join(APP_DIR, local_dir), ignore_errors=True)
     env = dict(os.environ)
-    env["VRDUB_HOME"] = home
     env["VRDUB_PORT"] = str(SMOKE_PORT)
-    log("冒烟：启动 %s（用户目录 %s）" % (exe, home))
+    log("冒烟：启动 %s（运行目录 %s）" % (exe, APP_DIR))
     p = subprocess.Popen([exe], cwd=APP_DIR, env=env,
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     ok = False
@@ -247,7 +245,7 @@ def smoke() -> bool:
             p.kill()
         except Exception:                       # noqa: BLE001
             pass
-    srv = os.path.join(home, "out", "srv.log")
+    srv = os.path.join(APP_DIR, ".log", "srv.log")
     if os.path.isfile(srv):
         with open(srv, "r", encoding="utf-8", errors="replace") as fh:
             tail = fh.read()[-1500:]

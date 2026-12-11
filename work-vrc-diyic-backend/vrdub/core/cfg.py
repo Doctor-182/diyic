@@ -1,13 +1,13 @@
 # -*- coding: utf-8 -*-
-r"""配置：默认值 + 用户目录 settings.json 覆盖 + 运行期热改。
+r"""配置：默认值 + 后端目录 `.config/settings.json` 覆盖 + 运行期热改。
 
 优先级（后者赢）：
   1. 代码里的 DEFAULTS
-  2. %LOCALAPPDATA%\VRDub\config\settings.json（网页改过的值）
-  3. %LOCALAPPDATA%\VRDub\config\.env.local（密钥/端点用，不参与界面开关）
+  2. `<后端目录>/.config/settings.json`（网页改过的值）
+  3. `<后端目录>/.config/.env.local`（密钥/端点用，不参与界面开关）
 
-老版本写在程序目录（data\settings.json、.env.local），首次启动自动搬到用户目录，
-程序目录因此可以是只读的（装在 Program Files 里也能跑）。
+老版本写在程序目录（`data/settings.json`、`.env.local`），首次启动会自动搬到
+`.config`；这些目录已经被 `.gitignore` 排除，不会把密钥和聊天数据提交上去。
 """
 from __future__ import annotations
 
@@ -21,9 +21,9 @@ import time
 from vrdub.core import paths as _paths
 
 _paths.ensure()
-ROOT = _paths.ROOT          # 程序目录（只读也能跑）
-DATA = _paths.CONFIG_DIR    # 用户配置目录
-OUT = _paths.OUT            # 用户目录下的 out（日志/截图/语料）
+ROOT = _paths.ROOT          # 后端根目录（源码目录或 exe 所在目录）
+DATA = _paths.CONFIG_DIR    # `.config`：settings.json 与 .env.local
+OUT = _paths.OUT            # `.data`：截图、语料、bench 等运行产物
 SETTINGS = _paths.SETTINGS
 # 这些键不落盘：它们是「正确性」而不是「偏好」，被旧的调试值覆盖过一次就出事
 # （实测踩过：echo_guard=false 被持久化后，自己的日语被重新翻译了一遍）。
@@ -283,7 +283,7 @@ class Cfg:
         self._lk = threading.RLock()
         self._d = dict(DEFAULTS)
         self._subs = []
-        # 老版本把密钥写在程序目录，搬到用户目录（只搬一次，不覆盖已有文件）
+        # 老版本把密钥写在程序目录或旧用户目录，搬到后端 `.config`（只搬一次，不覆盖已有文件）
         self.migrated = _paths.migrate()
         self.env = _load_env(_paths.ENV_FILE)
         if not self.env:

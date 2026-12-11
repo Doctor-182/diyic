@@ -2,24 +2,24 @@ VRDub 无言势 · 安装说明
 
 一、装完之后怎么用
 1. 开始菜单（或桌面）双击「VRDub 无言势」。
-2. 浏览器会自动打开控制台 http://127.0.0.1:8899/ ；所有开关都在那一页。
+2. 后端只提供 API，不会自动打开网页；请另外启动前端，再打开 http://127.0.0.1:3399/ 控制台。
 3. 第一次用要先填密钥：控制台右侧「密钥」卡 → 粘贴给你的 key（sk- 开头）→ 保存。
    保存时会自动自检一次，显示「自检正常」就是通了，不用重启。
-   也可以手写  %LOCALAPPDATA%\VRDub\config\.env.local（形状照抄 .env.example）。
+   也可以手写安装目录下的 .config\.env.local（形状照抄 .env.example）。
    本安装包不含任何密钥；没填 key 时只有云端功能不可用，本地识别照常出字。
 4. 输出设备选 CABLE Input（VRChat 里把麦克风设成 CABLE Output），
    A 链：你说话 → 对方听到日语；B 链：对方说话 → 你看中文字幕。
 
 二、文件都在哪
-   程序本体   %LOCALAPPDATA%\Programs\VRDub（或 Program Files\VRDub，取决于你装的时候选的）
-   配置       %LOCALAPPDATA%\VRDub\config\settings.json
-   密钥       %LOCALAPPDATA%\VRDub\config\.env.local
-   日志       %LOCALAPPDATA%\VRDub\logs\
-   截图/语料  %LOCALAPPDATA%\VRDub\out\
-卸载程序不会删这些（除非你在卸载时勾选删除），重装不用重新配。
+   程序本体   安装目录（默认 %LOCALAPPDATA%\Programs\VRDub）
+   配置       安装目录\.config\settings.json
+   密钥       安装目录\.config\.env.local
+   日志       安装目录\.log\
+   截图/语料  安装目录\.data\
+卸载程序默认不删这些，重装不用重新配。
 
 三、常见问题
-- 双击没反应：先看 %LOCALAPPDATA%\VRDub\logs\ 里最新的 err.log。
+- 双击没反应：先看安装目录\.log\ 里最新的 err.log。
 - 没有声音：控制台里确认「输出设备」是 CABLE Input、采样率 48000。
 - 想换模型/回退：models\ 目录就在程序旁边，同名文件替换即可。
 

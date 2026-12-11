@@ -1,3 +1,8 @@
+# 运行时目录：配置、SQLite、日志、截图/语料一律不进仓库
+.config/
+.data/
+.log/
+
 # 运行时产物
 out/
 dist/

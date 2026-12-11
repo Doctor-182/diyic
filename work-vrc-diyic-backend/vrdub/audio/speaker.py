@@ -19,7 +19,7 @@ GGUF（那是 Openresearchtools-Engine 的 fork），社区能下的 471 MB 版�
   · 在线聚类：与各簇中心比余弦，最高且 >= spk_th 就归这一簇（中心 EMA 更新），否则开新簇。
   · 人来人往：簇满（spk_max）时不硬塞给最像的人，而是**淘汰「没起名字且最久没出现」的那一位**，
     把位置让给新声音。起过名字的人永不被淘汰，走了再回来（余弦够）还是原来那个号。
-  · 存档：%LOCALAPPDATA%\VRDub\config\speakers.json（中心向量 + 编号 + 名字 + 段数 + 最后出现）。
+  · 存档：<后端目录>/.config/speakers.json（中心向量 + 编号 + 名字 + 段数 + 最后出现）。
     重启程序、重启电脑都还在；「清空」才会真的忘掉。
   · 跑在独立线程里、按段排队：B 链的字幕不等它，算完 bus.upd(seg, spk=编号, spk_name=名字)，
     网页字幕本来就是「同 id 原地换字」，所以看到的是标号晚到 100–450 ms。
@@ -68,7 +68,7 @@ def model_path(cfg=None):
 
 
 def store_path():
-    r"""名单存哪：用户目录 config\speakers.json（不跟程序走，重装也还在）。"""
+    r"""名单存哪：后端目录 `.config/speakers.json`（跟项目一起备份）。"""
     try:
         return os.path.join(_paths.CONFIG_DIR, STORE_NAME)
     except Exception:                                 # noqa: BLE001

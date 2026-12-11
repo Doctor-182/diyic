@@ -41,7 +41,6 @@ Python 语法提示（给不熟悉 Python 的读者）：
 
 ```powershell
 $env:PYTHONPATH = (Get-Location).Path
-$env:VRDUB_ROOT = (Get-Location).Path
 $env:PYTHONIOENCODING = "utf-8"
 $env:PYTHONUNBUFFERED = "1"
 & python.exe -m vrdub.app
@@ -223,11 +222,11 @@ class App:
         rot = util.rotate_logs()          # 先转日志，别让上一轮的 8 MB 又长上去
         util.log(f"{version.full()} · pid={os.getpid()} · 冻结={version.frozen()} · 根目录 {ROOT}",
                  "info", "boot")
-        util.log(f"用户目录 {pathmod.HOME}（配置 {pathmod.CONFIG_DIR} · 日志 {pathmod.LOG_DIR} · "
-                 f"输出 {pathmod.OUT}）", "info", "boot")
+        util.log(f"运行目录 {pathmod.ROOT}（配置 {pathmod.CONFIG_DIR} · 数据 {pathmod.DATA_DIR} · "
+                 f"日志 {pathmod.LOG_DIR}）", "info", "boot")
         moved = list(getattr(self.cfg, "migrated", []) or [])
         if moved:
-            util.log("已从程序目录搬到用户目录：" + "、".join(moved), "info", "boot")
+            util.log("已从旧位置搬到后端目录：" + "、".join(moved), "info", "boot")
         if rot:
             util.log("日志轮转：" + "、".join(rot), "info", "boot")
         # ---- 1. 配置、人设、自检：这些都不依赖音频/网络，先做 ----
@@ -1148,7 +1147,7 @@ class App:
         r"""看/写密钥。这是安装版里唯一必须手填的东西。
 
         - GET（空 body）：返回状态，密钥只给后 6 位。
-        - POST {"key": "sk-...", "host": "..."}：写 %LOCALAPPDATA%\VRDub\config\.env.local
+        - POST {"key": "sk-...", "host": "..."}：写 `<后端目录>/.config/.env.local`
           并热生效，不用重启；exe 里永不内置任何 key。
         """
         body = body if isinstance(body, dict) else {}
