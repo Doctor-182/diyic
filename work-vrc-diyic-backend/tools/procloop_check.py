@@ -115,7 +115,7 @@ def main():
         print("    rms      : %.4f" % s["rms"])
         passed = s["peak"] > 0.02
         print("    结论     : %s" % ("通：确实采到了这个进程的声音"
-                                     if passed else "没声音：peak<=0.02，见 docs/PROCLOOP.md 排查表"))
+                                     if passed else "没声音：peak<=0.02，见 README 的进程回环排查小节"))
         ok = ok and passed
     except RuntimeError as e:
         print("    起不来   : %s" % e)

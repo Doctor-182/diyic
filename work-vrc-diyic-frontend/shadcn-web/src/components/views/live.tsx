@@ -8,7 +8,6 @@ import { useBackend } from "@/components/backend-provider";
 import {
   ChainBadge,
   EmptyState,
-  MetricTile,
   PageHeader,
   Panel,
   SentenceList,
@@ -20,12 +19,11 @@ import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { QuickSendPanel, SpeakerPanel } from "@/components/quick-panels";
 import { clearHistory } from "@/lib/api";
-import { formatClock, formatNumber, langName } from "@/lib/format";
+import { formatClock, langName } from "@/lib/format";
 
 export function LiveView() {
   const {
     state,
-    metrics,
     connected,
     updateChains,
     updateMic,
@@ -82,34 +80,6 @@ export function LiveView() {
         }
       />
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricTile
-          label="当前链路"
-          value={[cfg.out_on, cfg.in_on, cfg.ocr_on].filter(Boolean).length}
-          unit="/ 3"
-          hint="A 说 / B 听 / C 看"
-          accent="blue"
-        />
-        <MetricTile
-          label="识别 P50"
-          value={formatNumber(metrics?.A?.asr_p50 || metrics?.B?.asr_p50, " ms")}
-          hint="从检测到人声到出文字"
-          accent="green"
-        />
-        <MetricTile
-          label="翻译 P50"
-          value={formatNumber(metrics?.A?.mt_p50 || metrics?.B?.mt_p50, " ms")}
-          hint="本地模型或云端模型"
-          accent="amber"
-        />
-        <MetricTile
-          label="已收到句子"
-          value={state?.last?.length || 0}
-          unit="句"
-          hint="本次页面打开后"
-        />
-      </div>
-
       <div className="grid gap-4 xl:grid-cols-[1.4fr_1fr]">
         <Panel
           title="正在发生"
@@ -154,7 +124,7 @@ export function LiveView() {
           <div className="space-y-2">
             <ToggleRow
               title="A 链 · 我说的话"
-              description="中文语音 → 日语语音，送进 VRChat 麦克风"
+              description="中文或多语语音 → 目标语语音，送进 VRChat 麦克风"
               checked={Boolean(cfg.out_on)}
               onCheckedChange={(checked) =>
                 void updateChains({
@@ -166,7 +136,7 @@ export function LiveView() {
             />
             <ToggleRow
               title="B 链 · 别人说的话"
-              description="VRChat 声音 → 中文字幕，不打扰原声"
+              description="VRChat 多语声音 → 中文字幕，不打扰原声"
               checked={Boolean(cfg.in_on)}
               onCheckedChange={(checked) =>
                 void updateChains({
@@ -178,7 +148,7 @@ export function LiveView() {
             />
             <ToggleRow
               title="C 链 · 屏幕上的字"
-              description="框选区域 OCR → 中文浮窗，适合看告示牌"
+              description="屏幕多语文字 OCR → 中文结果，适合看告示牌"
               checked={Boolean(cfg.ocr_on)}
               onCheckedChange={(checked) => void updateChains({ ocr_on: checked })}
             />

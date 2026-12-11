@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
+import { useLevels } from "@/lib/use-levels";
 import {
   Field,
   LevelMeter,
@@ -64,46 +65,6 @@ function DeviceSelect({
       </SelectContent>
     </Select>
   );
-}
-
-function useLevels() {
-  const [levels, setLevels] = React.useState({ mic: -60, loop: -60 });
-
-  React.useEffect(() => {
-    let source: EventSource | null = null;
-    let retry: ReturnType<typeof setTimeout> | null = null;
-    let closed = false;
-
-    const connect = () => {
-      source = new EventSource("/api/backend/events");
-      source.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data) as { k?: string; mic?: number; loop?: number };
-          if (data.k === "level") {
-            setLevels({
-              mic: Number(data.mic ?? -60),
-              loop: Number(data.loop ?? -60),
-            });
-          }
-        } catch {
-          // SSE 偶尔会有非 JSON 心跳，忽略即可。
-        }
-      };
-      source.onerror = () => {
-        source?.close();
-        if (!closed) retry = setTimeout(connect, 3500);
-      };
-    };
-
-    connect();
-    return () => {
-      closed = true;
-      if (retry) clearTimeout(retry);
-      source?.close();
-    };
-  }, []);
-
-  return levels;
 }
 
 export function AudioView() {
@@ -178,7 +139,7 @@ export function AudioView() {
           </div>
         </Panel>
 
-        <Panel title="输出与回环" description="A 链的日语要送进 VRChat，B 链要听到 VRChat 的声音">
+        <Panel title="输出与回环" description="A 链的目标语要送进 VRChat，B 链要听到 VRChat 的声音">
           <div className="space-y-5">
             <Field label="播放设备" hint="通常是 CABLE Input">
               <DeviceSelect
@@ -232,7 +193,7 @@ export function AudioView() {
       <Panel title="自测工具" description="不用进入 VRChat，也能确认声音链路是否通">
         <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
           <div className="space-y-3">
-            <Field label="测试文本" hint="会用当前音色合成一句日语">
+            <Field label="测试文本" hint="会用当前音色合成一句目标语（默认日语）">
               <Input
                 value={testText}
                 onChange={(event) => setTestText(event.target.value)}
@@ -270,7 +231,7 @@ export function AudioView() {
             <p>1. 安装 VB-CABLE，把 CABLE Input 设为 VRChat 麦克风。</p>
             <p>2. 本页“播放设备”选 CABLE Input。</p>
             <p>3. 本页“VRChat 回环”选 VRChat 实际输出到的设备。</p>
-            <p>4. 用上面的测试按钮确认 VRChat 里能听到日语。</p>
+            <p>4. 用上面的测试按钮确认 VRChat 里能听到目标语（默认日语）。</p>
           </div>
         </div>
       </Panel>

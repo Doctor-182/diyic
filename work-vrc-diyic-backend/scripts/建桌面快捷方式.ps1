@@ -15,7 +15,7 @@ $s.TargetPath = Join-Path $env:WINDIR "System32\wscript.exe"
 $s.Arguments = '"' + $vbs + '"'
 $s.WorkingDirectory = $root
 if (Test-Path $icon) { $s.IconLocation = $icon + ",0" }
-$s.Description = "VRDub - open the console (starts the backend if needed)"
+$s.Description = "VRDub - open the running console"
 $s.WindowStyle = 7
 $s.Save()
 Write-Host ("shortcut: " + $lnk)

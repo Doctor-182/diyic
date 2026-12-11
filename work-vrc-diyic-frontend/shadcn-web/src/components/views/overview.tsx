@@ -1,14 +1,10 @@
 "use client";
 
 // 这个文件是数据概览页，用一张仪表盘回答“现在能不能用、三条链是否在跑、延迟怎么样”。
-import * as React from "react";
 import {
   AudioLines,
   CircleHelp,
-  Gauge,
-  Languages,
   Radio,
-  ShieldCheck,
 } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
@@ -26,12 +22,148 @@ import {
   shortVersion,
 } from "@/lib/format";
 import type { ChainMetrics } from "@/lib/types";
+import { useLevels } from "@/lib/use-levels";
 
 function chainMetrics(
   metrics: ReturnType<typeof useBackend>["metrics"],
   chain: "A" | "B" | "C",
 ): ChainMetrics {
   return metrics?.[chain] || {};
+}
+
+type HostInfo = {
+  cores?: number;
+  ram_gb?: number;
+  ram_free_mb?: number;
+};
+
+type VramInfo = {
+  ok?: boolean;
+  total_mb?: number;
+  used_mb?: number;
+  free_mb?: number;
+};
+
+function gb(mb?: number) {
+  if (mb === undefined || mb < 0) return "—";
+  return `${(mb / 1024).toFixed(1)} GB`;
+}
+
+function wavePoints(history: number[], active: boolean) {
+  return history
+    .map((value, index) => {
+      const x = 8 + (index * 944) / Math.max(1, history.length - 1);
+      const level = active ? value : -60;
+      const y = 160 - ((Math.max(-60, Math.min(0, level)) + 60) / 60) * 140;
+      return `${x},${y}`;
+    })
+    .join(" ");
+}
+
+function WaveChart({
+  mic,
+  micHistory,
+  micActive,
+  tts,
+  ttsHistory,
+  ttsActive,
+  loop,
+  loopHistory,
+  loopActive,
+}: {
+  mic: number;
+  micHistory: number[];
+  micActive: boolean;
+  tts: number;
+  ttsHistory: number[];
+  ttsActive: boolean;
+  loop: number;
+  loopHistory: number[];
+  loopActive: boolean;
+}) {
+  const micColor = micActive ? "#3b82f6" : "#94a3b8";
+  const ttsColor = ttsActive ? "#10b981" : "#94a3b8";
+  const loopColor = loopActive ? "#8b5cf6" : "#94a3b8";
+
+  return (
+    <div className="rounded-xl border bg-muted/20 p-4">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs">
+        <span className="inline-flex items-center gap-2">
+          <span className="size-2 rounded-full bg-blue-500" />
+          <span className="font-medium">A 链 · 麦克风</span>
+          <span className="tabular-nums text-muted-foreground">
+            {micActive ? `${Math.round(mic)} dB` : "静音"}
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="size-2 rounded-full bg-emerald-500" />
+          <span className="font-medium">A 链 · 语音输出</span>
+          <span className="tabular-nums text-muted-foreground">
+            {ttsActive ? `${Math.round(tts)} dB` : "静音"}
+          </span>
+        </span>
+        <span className="inline-flex items-center gap-2">
+          <span className="size-2 rounded-full bg-violet-500" />
+          <span className="font-medium">B 链 · VRChat 回环</span>
+          <span className="tabular-nums text-muted-foreground">
+            {loopActive ? `${Math.round(loop)} dB` : "静音"}
+          </span>
+        </span>
+        <span className="ml-auto text-[10px] text-muted-foreground">最近约 5 秒</span>
+      </div>
+
+      <svg
+        viewBox="0 0 960 180"
+        preserveAspectRatio="none"
+        className="mt-2 h-56 w-full"
+        role="img"
+        aria-label="A 链麦克风、A 链语音输出与 B 链声音波形"
+      >
+        {[20, 55, 90, 125, 160].map((y) => (
+          <line
+            key={y}
+            x1="8"
+            x2="952"
+            y1={y}
+            y2={y}
+            stroke="currentColor"
+            strokeOpacity="0.08"
+            strokeWidth="1"
+          />
+        ))}
+        <polyline
+          points={wavePoints(micHistory, micActive)}
+          fill="none"
+          stroke={micColor}
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <polyline
+          points={wavePoints(ttsHistory, ttsActive)}
+          fill="none"
+          stroke={ttsColor}
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <polyline
+          points={wavePoints(loopHistory, loopActive)}
+          fill="none"
+          stroke={loopColor}
+          strokeWidth="5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      </svg>
+
+      <div className="flex justify-between text-[10px] tabular-nums text-muted-foreground">
+        <span>-60 dB</span>
+        <span>-30 dB</span>
+        <span>0 dB</span>
+      </div>
+    </div>
+  );
 }
 
 export function OverviewView({
@@ -41,9 +173,17 @@ export function OverviewView({
 }) {
   const { state, metrics, connected, lastSync, updateChains, notify } = useBackend();
   const cfg = state?.cfg || {};
-  const last = state?.last || [];
+  const levels = useLevels();
   const activeChains = [cfg.out_on, cfg.in_on, cfg.ocr_on].filter(Boolean).length;
   const anyRunning = activeChains > 0;
+  const asr = (state?.asr || {}) as { host?: HostInfo; vram?: VramInfo };
+  const host = asr.host || {};
+  const vram = asr.vram || {};
+  const ramTotalMb = Math.max(0, (host.ram_gb || 0) * 1024);
+  const ramUsedMb = Math.max(0, ramTotalMb - (host.ram_free_mb || 0));
+  const gpuText = vram.ok
+    ? `${gb(vram.used_mb)} / ${gb(vram.total_mb)}`
+    : "未检测到";
 
   const startAll = async () => {
     const ok = await updateChains({
@@ -55,35 +195,24 @@ export function OverviewView({
     if (ok) notify("转译已开始，第一次使用建议先看“实时转译”里的状态", "success");
   };
 
-  const stopAll = async () => {
-    const ok = await updateChains({
-      out_on: false,
-      in_on: false,
-      ocr_on: false,
-    });
-    if (ok) notify("三条链都已停止", "info");
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="实时语音同传"
+        eyebrow="数据概览"
         title={anyRunning ? "同传正在进行" : "准备好了，开始一次对话"}
-        description="把您说的中文变成日语送进 VRChat，把 VRChat 里的日语变成中文字幕。所有开关都可以随时调整。"
+        description="把您说的中文变成目标语送进 VRChat，把 VRChat 里的多语变成中文字幕。所有开关都可以随时调整。"
         actions={
           <>
             <Button variant="outline" onClick={() => onNavigate("settings")}>
               <CircleHelp />
               首次设置
             </Button>
-            <Button
-              onClick={() => void (anyRunning ? stopAll() : startAll())}
-              disabled={!connected}
-              className={cn(anyRunning && "bg-red-600 hover:bg-red-700")}
-            >
-              <Radio className={cn(anyRunning && "animate-pulse")} />
-              {anyRunning ? "停止全部转译" : "开始转译"}
-            </Button>
+            {!anyRunning ? (
+              <Button onClick={() => void startAll()} disabled={!connected}>
+                <Radio />
+                开始转译
+              </Button>
+            ) : null}
           </>
         }
       />
@@ -93,21 +222,20 @@ export function OverviewView({
           <CardContent className="relative space-y-6 p-6 sm:p-7">
             <div className="relative flex items-start justify-between gap-3">
               <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-3">
+                  <h2 className="text-xl font-semibold tracking-tight">三链状态</h2>
                   <StatusPill tone={connected ? "success" : "danger"} pulse={!connected}>
                     {connected ? "后端已连接" : "等待后端"}
                   </StatusPill>
-                  <span className="text-xs text-muted-foreground">
-                    {lastSync ? formatRelative(lastSync) : "首次同步中"}
-                  </span>
                 </div>
-                <h2 className="text-xl font-semibold tracking-tight">
-                  {anyRunning ? "声音正在穿过三条链路" : "一场跨语言对话，从按下开始键开始"}
-                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {lastSync ? `最近同步 ${formatRelative(lastSync)}` : "首次同步中"}
+                </p>
                 <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+                  {anyRunning ? "声音正在穿过三条链路" : "一场跨语言对话，从按下开始键开始"}
                   {anyRunning
-                    ? "保持 VRChat 和本页面打开即可。需要临时闭麦时按 CapsLock，停止时点右上角。"
-                    : "不需要重启 VRChat。先在“声音设备”里选好设备，再打开需要的链路。"}
+                    ? "。保持 VRChat 和本页面打开即可，需要临时闭麦时按 CapsLock。"
+                    : "。不需要重启 VRChat，先在“声音设备”里选好设备，再打开需要的链路。"}
                 </p>
               </div>
               <div className="hidden size-12 shrink-0 items-center justify-center rounded-2xl bg-muted text-foreground sm:flex">
@@ -115,41 +243,21 @@ export function OverviewView({
               </div>
             </div>
             <div className="relative grid gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border bg-muted/40 p-3">
-                <p className="text-[11px] text-muted-foreground">当前链路</p>
-                <p className="mt-1 text-lg font-semibold">{activeChains} / 3</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
-                  {activeChains ? "正在工作" : "都处于关闭状态"}
-                </p>
-              </div>
-              <div className="rounded-xl border bg-muted/40 p-3">
-                <p className="text-[11px] text-muted-foreground">A 链端到端</p>
-                <p className="mt-1 text-lg font-semibold">
-                  {formatNumber(chainMetrics(metrics, "A").e2e_p50, " ms")}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">中文开口到日语出声</p>
-              </div>
-              <div className="rounded-xl border bg-muted/40 p-3">
-                <p className="text-[11px] text-muted-foreground">B 链端到端</p>
-                <p className="mt-1 text-lg font-semibold">
-                  {formatNumber(chainMetrics(metrics, "B").e2e_p50, " ms")}
-                </p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">听到日语到中文字幕</p>
-              </div>
-            </div>
-            <div className="relative flex flex-wrap gap-2 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
-                <ShieldCheck className="size-3.5" />
-                本地优先
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
-                <Gauge className="size-3.5" />
-                低延迟模式
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-2.5 py-1">
-                <Languages className="size-3.5" />
-                中文 ↔ 日语
-              </span>
+              {[
+                { id: "A" as const, on: !!cfg.out_on, desc: "中文 → 多语语音" },
+                { id: "B" as const, on: !!cfg.in_on, desc: "多语 → 中文字幕" },
+                { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕多语 → 中文结果" },
+              ].map((chain) => (
+                <div key={chain.id} className="rounded-xl border bg-muted/40 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium">{chain.id} 链</p>
+                    <StatusPill tone={chain.on ? "success" : "neutral"}>
+                      {chain.on ? "运行中" : "已关闭"}
+                    </StatusPill>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">{chain.desc}</p>
+                </div>
+              ))}
             </div>
           </CardContent>
         </Card>
@@ -157,29 +265,31 @@ export function OverviewView({
         <Panel title="运行状态" description="所有信息都来自本机后端">
           <div className="space-y-3">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">后端</span>
+              <span className="text-muted-foreground">服务器状态</span>
               <StatusPill tone={connected ? "success" : "danger"}>
                 {connected ? "在线" : "离线"}
               </StatusPill>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">麦克风</span>
-              <StatusPill
-                tone={state?.mic?.live ? "success" : state?.mic?.on ? "warning" : "neutral"}
-              >
-                {state?.mic?.live ? "正在采集" : state?.mic?.on ? "已打开，等待声音" : "未打开"}
+              <span className="text-muted-foreground">麦克风状态</span>
+              <StatusPill tone={state?.mic?.on ? "success" : "danger"}>
+                {state?.mic?.live ? "采集" : state?.mic?.on ? "开麦" : "闭麦"}
               </StatusPill>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">已认出的说话人</span>
-              <span className="font-medium tabular-nums">
-                {state?.spk?.count ?? Object.keys(state?.spk?.names || {}).length} 人
+              <span className="text-muted-foreground">处理器（CPU）</span>
+              <span className="font-medium tabular-nums">{host.cores ? `${host.cores} 核` : "—"}</span>
+            </div>
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">显示卡（GPU）</span>
+              <span className={cn("font-medium tabular-nums", !vram.ok && "text-muted-foreground")}>
+                {gpuText}
               </span>
             </div>
             <div className="flex items-center justify-between text-sm">
-              <span className="text-muted-foreground">本地合成</span>
-              <span className="font-medium">
-                {state?.tts?.ok ? "可用" : state?.tts?.fits === false ? "显存不足" : "按需加载"}
+              <span className="text-muted-foreground">内存条</span>
+              <span className="font-medium tabular-nums">
+                {ramTotalMb ? `${gb(ramUsedMb)} / ${gb(ramTotalMb)}` : "—"}
               </span>
             </div>
             <div className="flex items-center justify-between border-t pt-3 text-xs text-muted-foreground">
@@ -190,34 +300,40 @@ export function OverviewView({
         </Panel>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-3">
         <MetricTile
-          label="A 链：对话延迟"
+          label="A 链延迟"
           value={formatNumber(chainMetrics(metrics, "A").e2e_p50, " ms")}
-          hint="从说完到日语开始播放"
+          hint="中文开口到目标语出声"
           accent="blue"
         />
         <MetricTile
-          label="B 链：字幕延迟"
+          label="B 链延迟"
           value={formatNumber(chainMetrics(metrics, "B").e2e_p50, " ms")}
-          hint="从听到日语到中文字幕"
+          hint="听到多语到中文字幕"
           accent="green"
         />
         <MetricTile
-          label="本次已处理"
-          value={last.length}
-          unit="句"
-          hint="本页面打开后收到的句子"
+          label="C 链延迟"
+          value={formatNumber(chainMetrics(metrics, "C").e2e_p50, " ms")}
+          hint="屏幕文字到中文结果"
           accent="amber"
         />
-        <MetricTile
-          label="丢段"
-          value={state?.drop ?? 0}
-          unit="段"
-          hint="持续增加时建议检查设备"
-          accent={state?.drop ? "amber" : "neutral"}
-        />
       </div>
+
+      <Panel title="声音波形" description="A 链麦克风、A 链语音输出与 B 链 VRChat 回环共用一张图；没有电平先检查声音设备">
+        <WaveChart
+          mic={levels.mic}
+          micHistory={levels.micHistory}
+          micActive={Boolean(cfg.out_on)}
+          tts={levels.tts}
+          ttsHistory={levels.ttsHistory}
+          ttsActive={Boolean(cfg.out_on)}
+          loop={levels.loop}
+          loopHistory={levels.loopHistory}
+          loopActive={Boolean(cfg.in_on)}
+        />
+      </Panel>
 
     </div>
   );

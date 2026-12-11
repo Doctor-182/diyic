@@ -20,7 +20,7 @@ export function ThemeView() {
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow="系统设置"
+        eyebrow="更换主题"
         title="换一套您看着舒服的界面"
         description="这里切换的是 shadcn/ui 的官方基础色。明暗模式仍由右上角的太阳/月亮按钮控制，两套选择会分别记住。"
         actions={

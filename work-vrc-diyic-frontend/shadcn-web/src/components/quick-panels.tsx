@@ -38,7 +38,7 @@ export function QuickSendPanel() {
   return (
     <Panel
       title="快捷说一句"
-      description="不用开麦，直接输入中文；可同时合成语音、发 VRChat 聊天框"
+      description="不用开麦，直接输入文本；可同时合成目标语语音、发 VRChat 聊天框"
       action={
         <Button
           type="button"

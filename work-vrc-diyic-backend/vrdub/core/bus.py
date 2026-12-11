@@ -26,7 +26,9 @@ class Bus:
         # 额外的“段更新观察者”（聊天笔记用它抓 B 链最终字幕）。
         # 和 SSE 订阅不同：观察者不消费队列，只接收一次同步回调，回调里不能做重活。
         self._hooks = []
-        self.levels = {"A": -90.0, "B": -90.0}
+        # A 是麦克风输入，TTS 是 A 链送进虚拟线的合成语音，B 是 VRChat 回环；
+        # 前端把 A 和 TTS 画成两条线，因此这里单独保存，不能只保留一个 A。
+        self.levels = {"A": -90.0, "TTS": -90.0, "B": -90.0}
         self.mic = {"on": True, "live": False, "dev": None, "reason": ""}
         self.status = {"state": "idle", "since": time.time(), "text": ""}
 

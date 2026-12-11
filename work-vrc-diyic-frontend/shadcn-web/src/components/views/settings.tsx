@@ -192,7 +192,7 @@ export function SettingsView({ onNavigate }: { onNavigate?: (view: string) => vo
             />
             <ToggleRow
               title="回声保护"
-              description="避免把自己的日语重新识别一遍"
+              description="避免把自己的目标语重新识别一遍"
               checked={Boolean(cfg.echo_guard)}
               onCheckedChange={(checked) => void updateCfg({ echo_guard: checked })}
             />

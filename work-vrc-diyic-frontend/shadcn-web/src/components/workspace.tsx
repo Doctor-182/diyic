@@ -39,6 +39,14 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 
+function GithubMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+      <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.44 9.8 8.2 11.4.6.1.82-.26.82-.58 0-.28-.01-1.02-.02-2-3.34.73-4.04-1.61-4.04-1.61-.55-1.4-1.34-1.77-1.34-1.77-1.1-.75.08-.73.08-.73 1.22.09 1.86 1.25 1.86 1.25 1.08 1.85 2.83 1.32 3.52 1.01.11-.79.42-1.32.76-1.63-2.67-.3-5.47-1.34-5.47-5.95 0-1.31.47-2.38 1.24-3.22-.12-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.24 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.62-2.81 5.64-5.49 5.94.43.37.81 1.1.81 2.22 0 1.6-.01 2.89-.01 3.29 0 .32.21.69.82.57C20.56 21.8 24 17.3 24 12c0-6.63-5.37-12-12-12Z" />
+    </svg>
+  );
+}
+
 type ViewId = "overview" | "live" | "audio" | "voice" | "ocr" | "settings" | "theme" | "api" | "notes";
 
 type NavItem = {
@@ -408,8 +416,22 @@ export function Workspace() {
         </div>
 
         <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8">{page}</main>
-        <footer className="border-t px-4 py-4 text-center text-[11px] text-muted-foreground sm:px-6">
-          VRC 同传 · 本机运行 · 语音与密钥不会离开您的电脑
+        <footer className="border-t px-4 py-3 sm:px-6">
+          <div className="mx-auto flex max-w-[1600px] justify-center">
+            <a
+              href="https://github.com/limou3434"
+              target="_blank"
+              rel="noreferrer"
+              className="group inline-flex items-center gap-2 rounded-full border border-border/60 bg-muted/30 px-3 py-1.5 text-[11px] font-medium text-muted-foreground transition-all hover:border-border hover:bg-muted hover:text-foreground"
+            >
+              <GithubMark
+                className="size-3.5 text-foreground/70 transition-transform group-hover:scale-110"
+              />
+              <span>开发者 limou3434</span>
+              <span className="text-border">|</span>
+              <span>Github</span>
+            </a>
+          </div>
         </footer>
       </div>
       <Toaster />

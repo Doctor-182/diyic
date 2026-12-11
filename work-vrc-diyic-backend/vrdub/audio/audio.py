@@ -345,6 +345,8 @@ class Player:
         self._st = None
         self.playing = False
         self.on_idle = None
+        # A 链合成语音的实时电平回调；App 用它把 TTS 单独推给前端波形图。
+        self.on_tts_level = None
         self._played = 0
         self._lk = threading.Lock()
         self.underrun = 0
@@ -579,6 +581,11 @@ class Player:
             _rms = float(np.sqrt(np.mean(np.square(ttsv, dtype=np.float32)) + 1e-12))
             _db = 20.0 * np.log10(_rms + 1e-6)
             _now = time.time()
+            if self.on_tts_level is not None:
+                try:
+                    self.on_tts_level(_db)
+                except Exception:  # noqa: BLE001
+                    pass
             _mono = ttsv if getattr(ttsv, "ndim", 1) == 1 else ttsv.reshape(-1)
             _low = util.resample(np.asarray(_mono, np.float32), self.rate, self.hist_rate)
             with self.env_lock:

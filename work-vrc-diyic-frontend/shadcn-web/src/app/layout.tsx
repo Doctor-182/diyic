@@ -9,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s · VRC 同传",
   },
   description:
-    "在 VRChat 里实时听懂对方、说出对方能听懂的日语。本地优先，密钥不出本机。",
+    "在 VRChat 里把多语实时变成中文，也把您说的话变成目标语。本地优先，密钥不出本机。",
   other: {
     "darkreader-lock": "true",
   },

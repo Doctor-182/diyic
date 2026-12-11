@@ -35,9 +35,9 @@ export const STATE_LABELS: Record<string, string> = {
 };
 
 export const CHAIN_LABELS: Record<string, { name: string; description: string }> = {
-  A: { name: "我说的话", description: "中文 → 日语语音" },
-  B: { name: "别人说的话", description: "VRChat 声音 → 中文字幕" },
-  C: { name: "屏幕上的字", description: "截图识别 → 中文浮窗" },
+  A: { name: "我说的话", description: "中文/多语 → 目标语语音" },
+  B: { name: "别人说的话", description: "VRChat 多语 → 中文字幕" },
+  C: { name: "屏幕上的字", description: "屏幕多语 → 中文结果" },
 };
 
 export function langName(code?: string): string {

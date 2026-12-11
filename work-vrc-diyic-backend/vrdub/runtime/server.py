@@ -395,6 +395,7 @@ def _sse(request: Request) -> StreamingResponse:
                     yield _sse_data({
                         "k": "level",
                         "mic": lv.get("A", -90.0),
+                        "tts": lv.get("TTS", -90.0),
                         "loop": lv.get("B", -90.0),
                         "gate": float(biz.cfg.get("mic_db", -32)),
                     })

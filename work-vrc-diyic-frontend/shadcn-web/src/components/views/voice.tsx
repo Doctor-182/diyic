@@ -100,7 +100,7 @@ export function VoiceView() {
     <div className="space-y-6">
       <PageHeader
         eyebrow="定制人设"
-        title="让翻出来的日语，听起来像您自己"
+        title="让翻出来的目标语，听起来像您自己"
         description="音色决定“像谁在说”，人设决定“用什么口吻说”。两者互不影响，可以分别调整。"
         actions={
           <StatusPill tone={cfg.tts_engine === "local" ? "warning" : "success"}>
@@ -323,7 +323,7 @@ export function VoiceView() {
           </div>
         </Panel>
 
-        <Panel title="合成与试听" description="先用一句日语检查音色、语速和播放设备">
+        <Panel title="合成与试听" description="先用一句目标语（默认日语）检查音色、语速和播放设备">
           <div className="space-y-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label="合成引擎" hint="云端首包更快">

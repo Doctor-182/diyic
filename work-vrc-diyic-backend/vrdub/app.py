@@ -341,6 +341,9 @@ class App:
             out_i = self._bind("out", "out_dev", "out")
             mon_i = self._bind("out", "mon_dev", "mon") if self.cfg.get("mon_on", True) else 0
             self.player = audio.Player(out_i, mon_idx=mon_i, log=util.log)
+            # A 链有两条“声音”：麦克风输入，以及 TTS 送回虚拟线的合成语音。
+            # 合成语音电平由播放回调直接采样，前端波形图把它画成 A 链的第二条线。
+            self.player.on_tts_level = lambda db: self.bus.level("TTS", db)
             self.player.duck = float(self.cfg.get("duck", 0.0))
             self.player.gain_tts = float(self.cfg.get("gain", 1.0))
             try:
@@ -352,6 +355,7 @@ class App:
             self.start_through()
         except Exception as e:                          # noqa: BLE001
             self.player = None
+            self.bus.level("TTS", -90.0)
             util.log(f"播放设备打不开：{e!r}", "err", "audio")
             util.dbg(traceback.format_exc())
 
@@ -418,6 +422,7 @@ class App:
             except Exception:
                 pass
             self.player = None
+        self.bus.level("TTS", -90.0)
 
     def start_mic(self):
         """打开 A 链麦克风，并把音频块接到 `_mic_block` 与 A 链分段器。"""

@@ -149,8 +149,8 @@ def copy_models() -> None:
         shutil.copy2(src, dst)
         total += os.path.getsize(dst)
     log("模型就位 %d 个文件 / %.1f MB" % (len(MODEL_FILES), total / 1048576.0))
-    # 许可证与说明随包走，装机后能找到
-    for rel in ("LICENSE", "CHANGELOG.md"):
+    # 许可证随包走，装机后能找到
+    for rel in ("LICENSE",):
         src = os.path.join(ROOT, rel)
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(APP_DIR, rel))

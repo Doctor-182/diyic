@@ -15,7 +15,7 @@ echo.
 if errorlevel 1 ( echo. & echo 打 exe 失败，看上面的报错。 & pause & exit /b 1 )
 
 %PY% "tools\build_installer.py"
-if errorlevel 1 ( echo. & echo 打安装包失败（多半是没装 Inno Setup，见 docs\打包.md）。 & pause & exit /b 1 )
+if errorlevel 1 ( echo. & echo 打安装包失败（多半是没装 Inno Setup，见 README 第 9 节）。 & pause & exit /b 1 )
 
 echo.
 echo 打完：
