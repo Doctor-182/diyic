@@ -364,21 +364,28 @@ export function EmptyState({
   description,
   action,
   icon,
+  className,
 }: {
   title: string;
   description?: string;
   action?: React.ReactNode;
   icon?: React.ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="flex min-h-44 flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center">
+    <div
+      className={cn(
+        "flex min-h-44 w-full flex-col items-center justify-center gap-3 rounded-xl border border-dashed bg-muted/20 px-6 py-10 text-center",
+        className,
+      )}
+    >
       <div className="flex size-10 items-center justify-center rounded-full border bg-background text-muted-foreground">
         {icon || <Inbox className="size-5" />}
       </div>
       <div className="space-y-1">
         <p className="text-sm font-medium">{title}</p>
         {description ? (
-          <p className="max-w-sm text-xs leading-5 text-muted-foreground">{description}</p>
+          <p className="max-w-full text-xs leading-5 break-words text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {action}

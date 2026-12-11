@@ -459,7 +459,7 @@ export function NotesView() {
   const totalMessages = notes.reduce((sum, note) => sum + note.message_count, 0);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="语言学习"
         title="聊天笔记"
@@ -495,7 +495,7 @@ export function NotesView() {
         </div>
       </Panel>
 
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-3">
         <MetricTile label="笔记数量" value={total} hint="当前筛选范围" accent="blue" />
         <MetricTile label="句子数量" value={totalMessages} hint="按 B 链逐句累计" accent="green" />
         <MetricTile label="使用标签" value={uniqueTags.size} hint="当前列表里的标签" accent="amber" />
@@ -589,7 +589,7 @@ export function NotesView() {
           )}
         >
           <MessageSquare className="size-4" />
-          全部笔记
+          笔记本
           <span className={cn("rounded-full px-1.5 text-[10px]", !trash ? "bg-primary-foreground/20" : "bg-muted")}>
             {counts.active}
           </span>
@@ -722,7 +722,7 @@ export function NotesView() {
           {detailLoading ? (
             <div className="py-16 text-center text-sm text-muted-foreground">正在读取聊天记录…</div>
           ) : detail ? (
-            <div className="space-y-5">
+            <div className="space-y-4">
               <div className="space-y-4 rounded-xl border bg-muted/20 p-4">
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">

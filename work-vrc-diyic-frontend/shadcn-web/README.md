@@ -10,7 +10,7 @@
 - **定制人设**：切换内置音色、克隆自己的声音、选择说话人设、调整语速。
 - **屏幕识别**：框选 OCR 区域、抓一帧、查看裁图和识别结果。
 - **配置中心**：语言方向、ASR 引擎、百炼 Key、精修/回声/预合成等开关。
-- **主题外观**：在“更换主题”页切换 `shadcn/ui` 官方 `Neutral`、`Stone`、`Zinc`、`Mauve`、`Olive`、`Mist`、`Taupe` 基础色；右上角太阳/月亮按钮单独切换明亮与黑暗模式，桌面侧栏可收起为图标栏并再次展开。
+- **主题外观**：在“更换主题”页切换 `shadcn/ui` 官方 `Neutral`、`Stone`、`Zinc`、`Mauve`、`Olive`、`Mist` 基础色；右上角太阳/月亮按钮单独切换明亮与黑暗模式，桌面侧栏可收起为图标栏并再次展开。
 - **接口调试**：启动时读取后端 `/api/openapi.json`，自动同步新增或删除的接口；保留中文说明，支持直接编辑 JSON、发送请求、SSE 和图片响应。
 - **预留入口**：侧栏预留“语言学习”的聊天记录、词汇抽查和“素材切片”的游玩录播、快速剪辑，当前显示“待上线”且不可点击。
 
@@ -105,7 +105,7 @@ npm run typecheck  # TypeScript 类型检查
 src/
 ├─ app/                         Next.js App Router
 │  ├─ api/backend/[...path]/    同源反向代理，解决跨域和 SSE
-│  ├─ globals.css              Tailwind、七套官方主题色与全局样式
+│  ├─ globals.css              Tailwind、六套官方主题色与全局样式
 │  ├─ layout.tsx               页面 metadata、根布局和首屏主题脚本
 │  └─ page.tsx                 挂载全局后端连接
 ├─ components/
@@ -121,7 +121,7 @@ src/
    ├─ api.ts                   所有后端请求封装
    ├─ endpoints.ts             接口调试页的 41 个内置接口说明（运行时与 OpenAPI 合并）
    ├─ format.ts                时间、版本、语言、数字格式化
-   ├─ themes.ts                七套官方基础色与首屏主题脚本
+   ├─ themes.ts                六套官方基础色与首屏主题脚本
    └─ types.ts                 后端状态和配置类型
 ```
 

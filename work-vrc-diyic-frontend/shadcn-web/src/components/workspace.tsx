@@ -3,7 +3,6 @@
 // 这个文件是新前端的整体外壳，负责侧栏导航、顶部快捷操作、页面切换和全局提示。
 import * as React from "react";
 import {
-  AudioLines,
   BookOpen,
   CheckCircle2,
   Clapperboard,
@@ -21,14 +20,11 @@ import {
   Settings,
   Sparkles,
   SpellCheck2,
-  UserRound,
   X,
 } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
 import { LiveView } from "@/components/views/live";
-import { AudioView } from "@/components/views/audio";
-import { VoiceView } from "@/components/views/voice";
 import { OcrView } from "@/components/views/ocr";
 import { SettingsView } from "@/components/views/settings";
 import { ApiConsoleView } from "@/components/views/api-console";
@@ -46,7 +42,7 @@ function GithubMark({ className }: { className?: string }) {
   );
 }
 
-type ViewId = "overview" | "live" | "audio" | "voice" | "ocr" | "settings" | "theme" | "api" | "notes";
+type ViewId = "overview" | "live" | "ocr" | "settings" | "theme" | "api" | "notes";
 
 type NavItem = {
   key: string;
@@ -61,8 +57,6 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
     items: [
       { key: "overview", label: "数据概览", icon: Gauge, view: "overview" },
       { key: "live", label: "实时转译", icon: Radio, view: "live" },
-      { key: "audio", label: "声音设备", icon: AudioLines, view: "audio" },
-      { key: "voice", label: "定制人设", icon: UserRound, view: "voice" },
       { key: "ocr", label: "屏幕识别", icon: ScanLine, view: "ocr" },
     ],
   },
@@ -148,7 +142,7 @@ function ConnectionBanner() {
       <div className="flex items-center gap-2">
         <CircleAlert className="size-4 shrink-0" />
         <span>
-          连不上同传后端{error ? `：${error}` : ""}。请先在后台执行 python -m vrdub.app，再刷新本页。
+          连不上同传后端{error ? `：${error}` : ""}，请先启动 work-vrc-diyic 后端
         </span>
       </div>
       <Button variant="outline" size="xs" onClick={() => void refresh()}>
@@ -193,11 +187,23 @@ export function Workspace() {
 
   const toggleAll = async () => {
     if (anyRunning) {
-      await updateChains({ out_on: false, in_on: false, ocr_on: false });
+      await updateChains({
+        out_on: false,
+        in_on: false,
+        ocr_on: false,
+        asr_on: false,
+        mt_on: false,
+      });
       notify("已停止所有链路", "info");
     } else {
-      await updateChains({ out_on: true, in_on: true, asr_on: true, mt_on: true });
-      notify("已开始 A 链与 B 链", "success");
+      await updateChains({
+        out_on: true,
+        in_on: true,
+        ocr_on: true,
+        asr_on: true,
+        mt_on: true,
+      });
+      notify("已开始 A、B、C 三链", "success");
     }
   };
 
@@ -205,10 +211,6 @@ export function Workspace() {
     switch (view) {
       case "live":
         return <LiveView />;
-      case "audio":
-        return <AudioView />;
-      case "voice":
-        return <VoiceView />;
       case "ocr":
         return <OcrView />;
       case "settings":
@@ -228,6 +230,7 @@ export function Workspace() {
     <div
       className={cn(
         "min-h-svh bg-muted/30 text-foreground lg:grid lg:transition-[grid-template-columns] lg:duration-200",
+        "app-shell",
         sidebarCollapsed ? "lg:grid-cols-[4.75rem_1fr]" : "lg:grid-cols-[16.5rem_1fr]",
       )}
     >
@@ -250,8 +253,8 @@ export function Workspace() {
           </span>
           {!sidebarCollapsed ? (
             <span>
-              <span className="block text-sm font-semibold tracking-tight">VRC 同传</span>
-              <span className="mt-0.5 block text-[11px] text-muted-foreground">实时语音控制台</span>
+              <span className="block text-sm font-semibold tracking-tight">work-vrc-diyic</span>
+              <span className="mt-0.5 block text-[11px] text-muted-foreground">控制台</span>
             </span>
           ) : null}
         </button>
@@ -371,14 +374,11 @@ export function Workspace() {
               size="sm"
               onClick={() => void toggleAll()}
               disabled={!connected}
-              className={cn(
-                "h-9 min-w-28 justify-center gap-1.5",
-                anyRunning && "border-red-500/50",
-              )}
+              className="h-9 min-w-28 justify-center gap-1.5"
               aria-pressed={anyRunning}
             >
               <Radio className={cn(anyRunning && "animate-pulse")} />
-              {anyRunning ? "开链模式" : "关链模式"}
+              {anyRunning ? "关链模式" : "开链模式"}
             </Button>
           </div>
         </header>
@@ -409,19 +409,34 @@ export function Workspace() {
 
         <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-6 sm:px-6 lg:px-8">{page}</main>
         <footer className="border-t px-4 py-3 sm:px-6">
-          <div className="mx-auto flex max-w-[1600px] justify-center">
+          <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] font-medium text-muted-foreground">
+            <GithubMark className="size-3.5 text-foreground/70" />
+            <span>开发者</span>
+            <a
+              href="https://github.com/Doctor-182"
+              target="_blank"
+              rel="noreferrer"
+              className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
+            >
+              Doctor-182
+            </a>
+            <span>&amp;</span>
             <a
               href="https://github.com/limou3434"
               target="_blank"
               rel="noreferrer"
-              className="group inline-flex items-center gap-2 rounded-full border border-border/60 bg-muted/30 px-3 py-1.5 text-[11px] font-medium text-muted-foreground transition-all hover:border-border hover:bg-muted hover:text-foreground"
+              className="text-foreground/80 underline-offset-2 hover:text-foreground hover:underline"
             >
-              <GithubMark
-                className="size-3.5 text-foreground/70 transition-transform group-hover:scale-110"
-              />
-              <span>开发者 limou3434</span>
-              <span className="text-border">|</span>
-              <span>Github</span>
+              limou3434
+            </a>
+            <span className="text-border">·</span>
+            <a
+              href="https://github.com/Doctor-182"
+              target="_blank"
+              rel="noreferrer"
+              className="underline-offset-2 hover:text-foreground hover:underline"
+            >
+              项目地址
             </a>
           </div>
         </footer>

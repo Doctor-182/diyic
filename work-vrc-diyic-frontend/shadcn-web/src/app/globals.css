@@ -174,20 +174,6 @@
   --theme-950: oklch(14.8% 0.004 228.8);
 }
 
-[data-theme="taupe"] {
-  --theme-50: oklch(98.6% 0.002 67.8);
-  --theme-100: oklch(96% 0.002 17.2);
-  --theme-200: oklch(92.2% 0.005 34.3);
-  --theme-300: oklch(86.8% 0.007 39.5);
-  --theme-400: oklch(71.4% 0.014 41.2);
-  --theme-500: oklch(54.7% 0.021 43.1);
-  --theme-600: oklch(43.8% 0.017 39.3);
-  --theme-700: oklch(36.7% 0.016 35.7);
-  --theme-800: oklch(26.8% 0.011 36.5);
-  --theme-900: oklch(21.4% 0.009 43.1);
-  --theme-950: oklch(14.7% 0.004 49.3);
-}
-
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -254,4 +240,41 @@
   .text-balance {
     text-wrap: balance;
   }
+}
+
+/* 图片/视频主题：背景层固定在所有内容后面，壳层透明，卡片仍保持可读性。 */
+.theme-media-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+html[data-theme="image"],
+html[data-theme="video"] {
+  background: #09090b;
+}
+
+html[data-theme="image"] body,
+html[data-theme="video"] body {
+  background: transparent;
+}
+
+html[data-theme="image"] .app-shell,
+html[data-theme="video"] .app-shell {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+/* 卡片保留一点底色，背景图从卡片后面透出来，同时不牺牲正文对比度。 */
+html[data-theme="image"] .app-shell .bg-card,
+html[data-theme="video"] .app-shell .bg-card {
+  background-color: color-mix(in oklab, var(--card) 88%, transparent);
+}
+
+html[data-theme="image"] .app-shell .bg-sidebar,
+html[data-theme="video"] .app-shell .bg-sidebar {
+  background-color: color-mix(in oklab, var(--sidebar) 92%, transparent);
 }

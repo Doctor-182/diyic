@@ -76,7 +76,7 @@ export function OcrView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="屏幕识别"
         title="只读您框选的那一块，不偷看整个桌面"
@@ -115,7 +115,7 @@ export function OcrView() {
               </div>
             )}
           </div>
-          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
             {(["X", "Y", "宽", "高"] as const).map((label, index) => (
               <Field key={label} label={label}>
                 <input
@@ -236,13 +236,6 @@ export function OcrView() {
         </div>
       </div>
 
-      <Panel title="使用提示">
-        <div className="grid gap-3 sm:grid-cols-3 text-xs leading-5 text-muted-foreground">
-          <p className="rounded-lg border p-3">框选时只框文字区域，减少背景干扰。</p>
-          <p className="rounded-lg border p-3">持续轮询适合固定 UI；看告示牌用按需抓帧。</p>
-          <p className="rounded-lg border p-3">识别结果会走与语音相同的翻译模型，速度受网络影响。</p>
-        </div>
-      </Panel>
     </div>
   );
 }

@@ -66,7 +66,7 @@ function DeviceSelect({
   );
 }
 
-export function AudioView() {
+export function AudioView({ embedded = false }: { embedded?: boolean }) {
   const { state, devices, updateCfg, updateMic, run, busy, notify } = useBackend();
   const cfg = state?.cfg || {};
   const levels = useLevels();
@@ -81,27 +81,41 @@ export function AudioView() {
     void updateCfg({ [key]: Number.isFinite(numeric) ? numeric : value });
   };
 
+  const refreshButton = (
+    <Button
+      variant="outline"
+      onClick={() =>
+        void run("refresh", async () => {
+          await updateCfg({});
+          notify("设备列表已重新读取", "success");
+        })
+      }
+    >
+      <RefreshCw className={cn(busy.refresh && "animate-spin")} />
+      刷新状态
+    </Button>
+  );
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="声音设备"
-        title="先让声音进得来，再谈翻译得好不好"
-        description="第一次使用时，按“麦克风 → 输出设备 → VRChat 回环”的顺序检查。选错设备是最常见的“没有声音”原因。"
-        actions={
-          <Button
-            variant="outline"
-            onClick={() =>
-              void run("refresh", async () => {
-                await updateCfg({});
-                notify("设备列表已重新读取", "success");
-              })
-            }
-          >
-            <RefreshCw className={cn(busy.refresh && "animate-spin")} />
-            刷新状态
-          </Button>
-        }
-      />
+    <div className="space-y-4">
+      {embedded ? (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">声音设备</p>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
+              按“麦克风 → 输出设备 → VRChat 回环”的顺序检查，选错设备是最常见的“没有声音”原因。
+            </p>
+          </div>
+          {refreshButton}
+        </div>
+      ) : (
+        <PageHeader
+          eyebrow="声音设备"
+          title="先让声音进得来，再谈翻译得好不好"
+          description="第一次使用时，按“麦克风 → 输出设备 → VRChat 回环”的顺序检查。选错设备是最常见的“没有声音”原因。"
+          actions={refreshButton}
+        />
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2">
         <Panel title="麦克风" description="您的声音从这里进入 A 链" action={
@@ -109,7 +123,7 @@ export function AudioView() {
             {state?.mic?.live ? "有声音" : cfg.mic_on ? "等待声音" : "已关闭"}
           </StatusPill>
         }>
-          <div className="space-y-5">
+          <div className="space-y-4">
             <LevelMeter
               label="麦克风电平"
               db={levels.mic}
@@ -127,7 +141,7 @@ export function AudioView() {
             </Field>
             <ToggleRow
               title="打开麦克风"
-              description="与 CapsLock 等效；关闭后 A 链不会收音"
+              description="关闭后 A 链不会收音，需要时可手动打开"
               checked={Boolean(cfg.mic_on)}
               onCheckedChange={(checked) => void updateMic(checked)}
               disabled={busy.mic}
@@ -145,7 +159,7 @@ export function AudioView() {
         </Panel>
 
         <Panel title="输出与回环" description="A 链的目标语要送进 VRChat，B 链要听到 VRChat 的声音">
-          <div className="space-y-5">
+          <div className="space-y-4">
             <Field label="播放设备" hint="通常是 CABLE Input">
               <DeviceSelect
                 value={cfg.out_dev}
@@ -162,7 +176,7 @@ export function AudioView() {
                 placeholder="选择回环设备"
               />
             </Field>
-            <div className="grid items-start gap-3 sm:grid-cols-2">
+            <div className="grid items-start gap-4 sm:grid-cols-2">
               <LevelMeter
                 label="VRChat 回环"
                 db={levels.loop}
@@ -198,7 +212,7 @@ export function AudioView() {
       </div>
 
       <Panel title="自测工具" description="不用进入 VRChat，也能确认声音链路是否通">
-        <div className="grid gap-5 lg:grid-cols-[1.2fr_1fr]">
+        <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
           <div className="space-y-3">
             <Field label="测试文本" hint="会用当前音色合成一句目标语（默认日语）">
               <Input
@@ -244,7 +258,7 @@ export function AudioView() {
       </Panel>
 
       <Panel title="没有声音时先看这里">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           {[
             ["麦克风电平不动", "换一个输入设备，或检查 Windows 麦克风权限。"],
             ["VRChat 回环不动", "确认 VRChat 正在响；有些声卡要选“立体声混音”。"],

@@ -228,6 +228,139 @@ async def get_note_image(request: Request, image_id: int):
     return Response(content=data, media_type=mime, headers=_NO_STORE)
 
 
+@_api.get("/api/theme-media")
+async def get_theme_media(request: Request):
+    """返回图片/视频背景的元数据；BLOB 走下面的单文件路由，列表只给大小和时间。"""
+    return await _invoke(request, lambda: _biz().api_theme_media({}))
+
+
+def _parse_range(value: str, size: int) -> tuple[int, int] | None:
+    """解析单段 `Range: bytes=start-end`；只支持浏览器视频需要的第一段。"""
+    if not value.lower().startswith("bytes="):
+        return None
+    spec = value[6:].split(",", 1)[0].strip()
+    if "-" not in spec:
+        return None
+    start_text, end_text = spec.split("-", 1)
+    try:
+        if not start_text:
+            suffix = int(end_text)
+            if suffix <= 0:
+                return None
+            return max(0, size - suffix), size - 1
+        start = int(start_text)
+        if start < 0 or start >= size:
+            return None
+        end = int(end_text) if end_text else size - 1
+        if end < start:
+            return None
+        return start, min(end, size - 1)
+    except (TypeError, ValueError):
+        return None
+
+
+@_api.get("/api/theme-media/{kind}")
+async def get_theme_media_file(request: Request, kind: str):
+    """按 `image` 或 `video` 返回背景字节，并支持 HTTP Range 分段读取。
+
+    浏览器播放较大的 MP4 时会先发 `Range: bytes=0-`，再按需拉后面的片段；
+    如果这里总是返回完整文件，浏览器会一直等到整个 `200` 响应下载完才播，
+    看起来就像“视频没加载”。所以这里对 `Range` 返回 `206` 和 `Content-Range`。
+    """
+    if kind not in ("image", "video"):
+        return _json({"ok": False, "err": "kind 只能是 image 或 video"}, 404)
+    try:
+        meta = _biz().theme_media.meta(kind)
+    except Exception as e:  # noqa: BLE001
+        util.log(f"读取主题媒体出错：{e!r}", "err", "srv")
+        return _json({"ok": False, "err": repr(e)}, 500)
+    if meta is None:
+        return _json({"ok": False, "err": "not found"}, 404)
+    mime, _filename, size = meta
+    range_header = request.headers.get("range", "").strip()
+    if range_header:
+        parsed = _parse_range(range_header, size)
+        if parsed is None:
+            return Response(
+                status_code=416,
+                headers={
+                    "Content-Range": f"bytes */{size}",
+                    "Accept-Ranges": "bytes",
+                    "Cache-Control": "no-store",
+                },
+            )
+        start, end = parsed
+        length = end - start + 1
+        try:
+            chunk = _biz().theme_media.read_range(kind, start, length)
+        except Exception as e:  # noqa: BLE001
+            util.log(f"分段读取主题媒体出错：{e!r}", "err", "srv")
+            return _json({"ok": False, "err": repr(e)}, 500)
+        if chunk is None:
+            return Response(
+                status_code=416,
+                headers={
+                    "Content-Range": f"bytes */{size}",
+                    "Accept-Ranges": "bytes",
+                    "Cache-Control": "no-store",
+                },
+            )
+        return Response(
+            content=chunk,
+            status_code=206,
+            media_type=mime,
+            headers={
+                "Content-Range": f"bytes {start}-{end}/{size}",
+                "Accept-Ranges": "bytes",
+                "Content-Length": str(len(chunk)),
+                "Cache-Control": "no-store",
+            },
+        )
+    try:
+        found = _biz().theme_media.read(kind)
+    except Exception as e:  # noqa: BLE001
+        util.log(f"读取主题媒体出错：{e!r}", "err", "srv")
+        return _json({"ok": False, "err": repr(e)}, 500)
+    if found is None:
+        return _json({"ok": False, "err": "not found"}, 404)
+    data, _mime, _filename = found
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={"Accept-Ranges": "bytes", "Cache-Control": "no-store"},
+    )
+
+
+@_api.post("/api/theme-media")
+async def post_theme_media(request: Request):
+    """接收原始文件字节；`kind` 放 query，MIME 放 Content-Type，文件名放 X-Filename。
+
+    不解析 multipart：前端上传的是单个文件，raw body 最省内存；Next.js 代理
+    也已经在 `route.ts` 里把请求体缓冲成 ArrayBuffer，不会走流式兼容问题。
+    """
+    kind = str(request.query_params.get("kind") or "").strip().lower()
+    mime = request.headers.get("content-type", "")
+    filename = request.headers.get("x-filename", "")
+    try:
+        from urllib.parse import unquote
+
+        filename = unquote(filename)
+    except Exception:  # noqa: BLE001
+        filename = ""
+    raw = await request.body()
+
+    def save():
+        return _biz().api_theme_media_save(kind, mime, filename, raw)
+
+    return await _invoke(request, save)
+
+
+@_api.delete("/api/theme-media/{kind}")
+async def delete_theme_media(request: Request, kind: str):
+    """删除某一类背景；前端会同时把主题选择切回 `neutral`。"""
+    return await _invoke(request, lambda: _biz().api_theme_media_delete({"kind": kind}))
+
+
 def _crop_response():
     """读取最近一次 OCR 裁剪图；没有图时返回旧版一致的 404。"""
     fp = _biz().last_crop

@@ -1,5 +1,22 @@
 // 这个文件集中定义后端状态、配置项和接口返回值，前端所有页面都复用这里的数据结构。
+import type { ThemeMediaKind } from "@/lib/themes";
+
 export type ConfigValue = string | number | boolean | number[] | null | undefined;
+
+export interface ThemeMediaItem {
+  kind: ThemeMediaKind;
+  mime: string;
+  filename: string;
+  size: number;
+  updated_at: string;
+}
+
+export interface ThemeMediaResponse {
+  ok: boolean;
+  items?: Partial<Record<ThemeMediaKind, ThemeMediaItem>>;
+  item?: ThemeMediaItem | null;
+  err?: string;
+}
 
 export interface AppConfig {
   [key: string]: ConfigValue;

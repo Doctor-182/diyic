@@ -2,7 +2,7 @@
 
 // 这个文件放“原来在悬浮球/说话人小窗里，现在回到网页内”的快捷操作面板。
 import * as React from "react";
-import { Mic, MicOff, RotateCcw, Send, Trash2, UserRound } from "lucide-react";
+import { RotateCcw, Send, Trash2, UserRound } from "lucide-react";
 import { useBackend } from "@/components/backend-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -11,11 +11,10 @@ import { EmptyState, Field, Panel } from "@/components/ui-bits";
 import { speakerAction, textSend } from "@/lib/api";
 
 export function QuickSendPanel() {
-  const { state, run, notify, updateMic } = useBackend();
+  const { run, notify } = useBackend();
   const [text, setText] = React.useState("");
   const [tts, setTts] = React.useState(true);
   const [chatbox, setChatbox] = React.useState(true);
-  const micOn = Boolean(state?.cfg.mic_on);
 
   const send = () =>
     run(
@@ -37,19 +36,8 @@ export function QuickSendPanel() {
 
   return (
     <Panel
-      title="快捷说一句"
-      description="不用开麦，直接输入文本；可同时合成目标语语音、发 VRChat 聊天框"
-      action={
-        <Button
-          type="button"
-          variant={micOn ? "secondary" : "outline"}
-          size="sm"
-          onClick={() => void updateMic(!micOn)}
-        >
-          {micOn ? <Mic /> : <MicOff />}
-          {micOn ? "闭麦" : "开麦"}
-        </Button>
-      }
+      title="快捷发声"
+      description="不用开麦，直接输入文本，支持合成目标语语音的同时发送到 VRChat 聊天框"
     >
       <div className="space-y-3">
         <Field label="文本" hint="最多 400 字">
@@ -86,7 +74,7 @@ export function QuickSendPanel() {
   );
 }
 
-export function SpeakerPanel() {
+export function SpeakerPanel({ className }: { className?: string }) {
   const { state, run, notify } = useBackend();
   const names = state?.spk?.names || {};
   const entries = Object.entries(names);
@@ -125,8 +113,10 @@ export function SpeakerPanel() {
 
   return (
     <Panel
-      title="说话人"
-      description={`当前识别到 ${state?.spk?.count ?? entries.length} 人，可在这里起名`}
+      title="说话角色"
+      description={`当前识别到 ${state?.spk?.count ?? entries.length} 人，可在这里备注起名`}
+      className={className}
+      contentClassName="flex flex-1 flex-col"
       action={
         entries.length ? (
           <Button type="button" variant="ghost" size="sm" onClick={() => void reset()}>
@@ -177,6 +167,7 @@ export function SpeakerPanel() {
           title="还没有分出来的说话人"
           description="B 链接收到语音后会自动建号；之后可以在这里起名"
           icon={<UserRound className="size-5" />}
+          className="h-full min-h-44"
         />
       )}
     </Panel>

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""热键：小键盘 + / - 识别一帧；CapsLock 闭麦，F7 常驻，F8 B 链，F9 清屏。
+"""热键：小键盘 + / - 识别一帧；F7 常驻，F8 B 链，F9 清屏。
 
 两条路一起用，谁先看到谁算：
 1) RegisterHotKey + 消息循环——操作系统直接把按键派给我们，轻点不会漏，
@@ -8,7 +8,6 @@
    哪怕只按 10 ms 也能看到；GetAsyncKeyState 在非活动桌面会全 0，
    所以它是兜底，不是主力。
 
-CapsLock 不注册（要读锁定状态），仍旧用 GetKeyState 的 bit0 比对。
 """
 from __future__ import annotations
 
@@ -19,7 +18,7 @@ import time
 
 from vrdub.core import util
 
-VK = {"caps": 0x14, "f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77,
+VK = {"f5": 0x74, "f6": 0x75, "f7": 0x76, "f8": 0x77,
       "f9": 0x78, "f10": 0x79,
       # 小键盘：加号、减号都识别一帧（不和任何软件抢键）
       "add": 0x6B, "sub": 0x6D}
@@ -40,14 +39,9 @@ def _hit(vk: int) -> bool:
     return bool(_LL.GetAsyncKeyState(vk) & 0x0001)
 
 
-def _latch(vk: int) -> bool:
-    return bool(_LL.GetKeyState(vk) & 1)
-
-
 class Hotkeys:
-    def __init__(self, on_mic=None, on_b=None, on_clear=None, on_ocr=None,
+    def __init__(self, on_b=None, on_clear=None, on_ocr=None,
                  on_shot=None, log=util.log):
-        self.on_mic = on_mic
         self.on_b = on_b
         self.on_clear = on_clear
         self.on_ocr = on_ocr
@@ -58,7 +52,6 @@ class Hotkeys:
         self._mthr = None               # 消息循环线程
         self._mtid = 0
         self._edge = {}
-        self._caps = None
         self._registered = {}
         self._poll = set()
         # 诊断用：最后一次按下的键名与时间戳（日志 + /api/state 能看到「按了」）
@@ -67,7 +60,6 @@ class Hotkeys:
     # ---------------------------------------------------------------- 启动
     def start(self):
         self._run = True
-        self._caps = _latch(VK["caps"])
         self._mthr = threading.Thread(target=self._msg_loop, name="hotkey-win",
                                       daemon=True)
         self._mthr.start()
@@ -76,7 +68,7 @@ class Hotkeys:
         time.sleep(0.12)                # 让注册结果先落地，日志才准确
         reg = ", ".join(_LABEL.get(k, k.upper()) for k in self._registered.values()
                         if not k.startswith(("add", "sub"))) or ""
-        self.log("热键就绪：小键盘 + / - 识别一帧 / CapsLock 闭麦 / "
+        self.log("热键就绪：小键盘 + / - 识别一帧 / "
                  "F7 常驻识别 / F8 B链 / F9 清屏（F5/F6 同功能，备用）"
                  + ("；系统级注册：%d 个" % len(self._registered)),
                  "info", "key")
@@ -143,11 +135,6 @@ class Hotkeys:
     def _loop(self):
         while self._run:
             try:
-                st = _latch(VK["caps"])
-                if self._caps is not None and st != self._caps:
-                    self._caps = st
-                    if self.on_mic:
-                        self.on_mic(not st)
                 for name in list(self._poll):
                     vk = VK[name]
                     d = _down(vk)

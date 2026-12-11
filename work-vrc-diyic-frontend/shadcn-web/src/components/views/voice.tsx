@@ -55,7 +55,7 @@ const FALLBACK_CARDS: PersonaCard[] = [
   { id: "polite", name: "敬语 · 正式", desc: "对外人、正式场合" },
 ];
 
-export function VoiceView() {
+export function VoiceView({ embedded = false }: { embedded?: boolean }) {
   const { state, updateCfg, run, busy, notify } = useBackend();
   const cfg = state?.cfg || {};
   const voices = state?.voices?.length ? state.voices : FALLBACK_VOICES;
@@ -96,18 +96,32 @@ export function VoiceView() {
 
   const currentVoice = voices.find((voice) => voice.id === cfg.voice);
 
+  const engineStatus = (
+    <StatusPill tone={cfg.tts_engine === "local" ? "warning" : "success"}>
+      {cfg.tts_engine === "local" ? "本地合成" : "云端合成"}
+    </StatusPill>
+  );
+
   return (
-    <div className="space-y-6">
-      <PageHeader
-        eyebrow="定制人设"
-        title="让翻出来的目标语，听起来像您自己"
-        description="音色决定“像谁在说”，人设决定“用什么口吻说”。两者互不影响，可以分别调整。"
-        actions={
-          <StatusPill tone={cfg.tts_engine === "local" ? "warning" : "success"}>
-            {cfg.tts_engine === "local" ? "本地合成" : "云端合成"}
-          </StatusPill>
-        }
-      />
+    <div className="space-y-4">
+      {embedded ? (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-sm font-semibold">音色与人设</p>
+            <p className="mt-1 max-w-2xl text-xs leading-5 text-muted-foreground">
+              音色决定“像谁在说”，人设决定“用什么口吻说”，两者可以分别调整。
+            </p>
+          </div>
+          {engineStatus}
+        </div>
+      ) : (
+        <PageHeader
+          eyebrow="定制人设"
+          title="让翻出来的目标语，听起来像您自己"
+          description="音色决定“像谁在说”，人设决定“用什么口吻说”。两者互不影响，可以分别调整。"
+          actions={engineStatus}
+        />
+      )}
 
       <div className="grid gap-4 xl:grid-cols-[1.3fr_1fr]">
         <Panel title="选择音色" description="前四个是内置音色，后面的克隆音色会出现在同一列表">

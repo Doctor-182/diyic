@@ -105,6 +105,7 @@ from vrdub.core import util
 from vrdub.core import version
 from vrdub.core import paths as pathmod
 from vrdub.core import notes as notesmod
+from vrdub.core import theme_media as thememod
 from vrdub.asr import asr_gguf
 from vrdub.core import vram as vrammod
 from vrdub.audio import speaker as speakermod
@@ -143,6 +144,8 @@ class App:
         self.bus = busmod.Bus()
         # 聊天笔记：SQLite 单文件，后台线程写入，不依赖任何数据库服务。
         self.notes = notesmod.NotesStore(pathmod.NOTES_DB)
+        # 图片/视频背景主题：单独一个 SQLite 库，BLOB 不塞进笔记库。
+        self.theme_media = thememod.ThemeMediaStore(pathmod.THEME_DB)
         # 只观察 B 链“最终 done”段；是否真正落库由 NotesStore.auto 决定。
         self.bus.add_listener(self.notes.capture)
         self.stopping = False
@@ -284,10 +287,9 @@ class App:
             util.log(f"本地识别不可用：{e!r}", "warn", "asr")
 
     def _hotkeys(self):
-        """注册全局快捷键：闭麦、B 链开关、清屏、C 链开关、单帧识别。"""
+        """注册全局快捷键：B 链开关、清屏、C 链开关、单帧识别。"""
         from vrdub.runtime.hotkey import Hotkeys
-        hk = Hotkeys(on_mic=lambda on: self.set_mic(on),
-                     on_b=lambda: self.api_chains({"in_on": not self.cfg.get("in_on", True)}),
+        hk = Hotkeys(on_b=lambda: self.api_chains({"in_on": not self.cfg.get("in_on", True)}),
                      on_clear=lambda flag=False: (self.bus.clear() if flag else self.bus.clear()),
                      on_ocr=lambda: self.api_chains({"ocr_on": not self.cfg.get("ocr_on", False)}),
                      on_shot=lambda: threading.Thread(target=self._shot_bg,
@@ -1127,6 +1129,19 @@ class App:
             return self.notes.delete_image(int(body.get("id") or 0))
         except (TypeError, ValueError):
             return {"ok": False, "err": "missing id"}
+
+    def api_theme_media(self, body):
+        """列出图片/视频背景的元数据，不返回 BLOB。"""
+        return {"ok": True, "items": self.theme_media.info()}
+
+    def api_theme_media_save(self, kind, mime, filename, data):
+        """保存用户上传的背景媒体；具体大小/类型校验在 ThemeMediaStore 里。"""
+        return self.theme_media.save(kind, mime, filename, data)
+
+    def api_theme_media_delete(self, body):
+        """删除某一类背景媒体。"""
+        body = body if isinstance(body, dict) else {}
+        return self.theme_media.delete(str(body.get("kind") or ""))
 
     # ================================================================ 密钥
     def api_env(self, body):

@@ -1,11 +1,7 @@
 "use client";
 
 // 这个文件是数据概览页，用一张仪表盘回答“现在能不能用、三条链是否在跑、延迟怎么样”。
-import {
-  AudioLines,
-  CircleHelp,
-  Radio,
-} from "lucide-react";
+import { CircleHelp, Radio } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
 import {
@@ -15,7 +11,6 @@ import {
   StatusPill,
 } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   formatNumber,
   formatRelative,
@@ -189,14 +184,15 @@ export function OverviewView({
     const ok = await updateChains({
       out_on: true,
       in_on: true,
+      ocr_on: true,
       asr_on: true,
       mt_on: true,
     });
-    if (ok) notify("转译已开始，第一次使用建议先看“实时转译”里的状态", "success");
+    if (ok) notify("已开始 A、B、C 三链，第一次使用建议先看“实时转译”里的状态", "success");
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="数据概览"
         title={anyRunning ? "同传正在进行" : "准备好了，开始一次对话"}
@@ -218,49 +214,40 @@ export function OverviewView({
       />
 
       <div className="grid gap-4 lg:grid-cols-[1.55fr_1fr]">
-        <Card className="overflow-hidden shadow-sm">
-          <CardContent className="relative space-y-6 p-6 sm:p-7">
-            <div className="relative flex items-start justify-between gap-3">
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="text-xl font-semibold tracking-tight">三链状态</h2>
-                  <StatusPill tone={connected ? "success" : "danger"} pulse={!connected}>
-                    {connected ? "后端已连接" : "等待后端"}
+        <Panel
+          title="三链状态"
+          description={lastSync ? `最近同步 ${formatRelative(lastSync)}` : "首次同步中"}
+          action={
+            <StatusPill tone={connected ? "success" : "danger"} pulse={!connected}>
+              {connected ? "后端已连接" : "等待后端"}
+            </StatusPill>
+          }
+          contentClassName="space-y-4"
+        >
+          <p className="max-w-xl text-sm leading-6 text-muted-foreground">
+            {anyRunning ? "声音正在穿过三条链路" : "一场跨语言对话，从按下开始键开始"}
+            {anyRunning
+              ? "。保持 VRChat 和本页面打开即可，需要临时闭麦时在实时转译页关闭麦克风。"
+              : "。不需要重启 VRChat，先在“声音设备”里选好设备，再打开需要的链路。"}
+          </p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            {[
+              { id: "A" as const, on: !!cfg.out_on, desc: "中文语音 → 多语语音" },
+              { id: "B" as const, on: !!cfg.in_on, desc: "多语语音 → 中文字幕" },
+              { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕文字 → 识别翻译" },
+            ].map((chain) => (
+              <div key={chain.id} className="rounded-xl border bg-muted/40 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-sm font-medium">{chain.id} 链</p>
+                  <StatusPill tone={chain.on ? "success" : "neutral"}>
+                    {chain.on ? "运行中" : "已关闭"}
                   </StatusPill>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  {lastSync ? `最近同步 ${formatRelative(lastSync)}` : "首次同步中"}
-                </p>
-                <p className="max-w-xl text-sm leading-6 text-muted-foreground">
-                  {anyRunning ? "声音正在穿过三条链路" : "一场跨语言对话，从按下开始键开始"}
-                  {anyRunning
-                    ? "。保持 VRChat 和本页面打开即可，需要临时闭麦时按 CapsLock。"
-                    : "。不需要重启 VRChat，先在“声音设备”里选好设备，再打开需要的链路。"}
-                </p>
+                <p className="mt-1 text-xs text-muted-foreground">{chain.desc}</p>
               </div>
-              <div className="hidden size-12 shrink-0 items-center justify-center rounded-2xl bg-muted text-foreground sm:flex">
-                <AudioLines className="size-6" />
-              </div>
-            </div>
-            <div className="relative grid gap-3 sm:grid-cols-3">
-              {[
-                { id: "A" as const, on: !!cfg.out_on, desc: "中文语音 → 多语语音" },
-                { id: "B" as const, on: !!cfg.in_on, desc: "多语语言 → 中文字幕" },
-                { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕文字 → 识别翻译" },
-              ].map((chain) => (
-                <div key={chain.id} className="rounded-xl border bg-muted/40 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium">{chain.id} 链</p>
-                    <StatusPill tone={chain.on ? "success" : "neutral"}>
-                      {chain.on ? "运行中" : "已关闭"}
-                    </StatusPill>
-                  </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{chain.desc}</p>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+            ))}
+          </div>
+        </Panel>
 
         <Panel title="运行状态" description="所有信息都来自本机后端">
           <div className="space-y-3">
@@ -310,7 +297,7 @@ export function OverviewView({
         <MetricTile
           label="B 链延迟"
           value={formatNumber(chainMetrics(metrics, "B").e2e_p50, " ms")}
-          hint="多语语言 → 中文字幕"
+          hint="多语语音 → 中文字幕"
           accent="green"
         />
         <MetricTile

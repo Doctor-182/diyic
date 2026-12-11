@@ -53,7 +53,7 @@ async function proxy(request: NextRequest, context: RouteContext) {
     return Response.json(
       {
         err: "连不上同传后端",
-        hint: `请先启动 Python 后端（默认 ${BACKEND_ORIGIN}），或在环境变量 VRDUB_BACKEND_URL 中指定地址`,
+        hint: `请先启动 work-vrc-diyic 后端`,
       },
       { status: 502 },
     );
@@ -61,7 +61,9 @@ async function proxy(request: NextRequest, context: RouteContext) {
 
   const responseHeaders = new Headers(response.headers);
   responseHeaders.delete("content-encoding");
-  responseHeaders.delete("content-length");
+  // 视频的 206 分段响应必须保留 Content-Length；否则浏览器拿不到准确分片长度，
+  // 大文件会一直停在缓冲状态。普通 200 仍交给 fetch 重新计算长度。
+  if (response.status !== 206) responseHeaders.delete("content-length");
   responseHeaders.set("cache-control", "no-store");
 
   return new Response(response.body, {

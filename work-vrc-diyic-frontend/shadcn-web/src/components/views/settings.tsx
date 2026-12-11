@@ -3,6 +3,7 @@
 // 这个文件是设置页，负责语言、识别引擎、云端密钥、运行参数和后端进程控制。
 import * as React from "react";
 import {
+  AudioLines,
   BookOpen,
   CheckCircle2,
   ExternalLink,
@@ -11,8 +12,11 @@ import {
   RotateCcw,
   Save,
   Server,
+  Settings2,
   ShieldCheck,
+  UserRound,
 } from "lucide-react";
+import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
 import {
   Field,
@@ -32,6 +36,20 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { getEnv, openApiDoc, quitBackend, saveEnv } from "@/lib/api";
+import { AudioView } from "@/components/views/audio";
+import { VoiceView } from "@/components/views/voice";
+
+type SettingsTab = "system" | "audio" | "voice";
+
+const SETTINGS_TABS: Array<{
+  value: SettingsTab;
+  label: string;
+  icon: React.ComponentType<{ className?: string }>;
+}> = [
+  { value: "system", label: "系统设置", icon: Settings2 },
+  { value: "audio", label: "声音设置", icon: AudioLines },
+  { value: "voice", label: "人设设置", icon: UserRound },
+];
 
 const LANGS = [
   { value: "auto", label: "自动判断" },
@@ -53,6 +71,7 @@ const ASR_ENGINES = [
 export function SettingsView({ onNavigate }: { onNavigate?: (view: string) => void }) {
   const { state, updateCfg, run, busy, notify, connected, refresh } = useBackend();
   const cfg = state?.cfg || {};
+  const [tab, setTab] = React.useState<SettingsTab>("system");
   const [key, setKey] = React.useState("");
   const [host, setHost] = React.useState("");
   const [env, setEnv] = React.useState<Awaited<ReturnType<typeof getEnv>> | null>(null);
@@ -85,10 +104,10 @@ export function SettingsView({ onNavigate }: { onNavigate?: (view: string) => vo
     );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="配置中心"
-        title="所有开关都放在这里，改完立即生效"
+        title="系统、声音、人设统一在这里配置"
         description="大部分设置会热更新；密钥只写入本机的 .env.local，不会上传到前端代码里。"
         actions={
           <StatusPill tone={connected ? "success" : "danger"} pulse={!connected}>
@@ -97,6 +116,37 @@ export function SettingsView({ onNavigate }: { onNavigate?: (view: string) => vo
         }
       />
 
+      <div
+        role="tablist"
+        aria-label="配置中心分类"
+        className="flex w-full flex-wrap gap-1 rounded-xl border bg-muted/30 p-1.5 sm:w-fit"
+      >
+        {SETTINGS_TABS.map((item) => {
+          const Icon = item.icon;
+          const selected = tab === item.value;
+          return (
+            <button
+              key={item.value}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              onClick={() => setTab(item.value)}
+              className={cn(
+                "inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-lg px-4 text-sm font-medium transition-colors sm:flex-none",
+                selected
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-background/60 hover:text-foreground",
+              )}
+            >
+              <Icon className="size-4" />
+              {item.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {tab === "system" ? (
+        <>
       <div className="grid gap-4 xl:grid-cols-2">
         <Panel title="语言方向" description="A 链是您说，B 链是别人说，C 链是屏幕">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -349,6 +399,12 @@ export function SettingsView({ onNavigate }: { onNavigate?: (view: string) => vo
           </Button>
         </div>
       </Panel>
+        </>
+      ) : tab === "audio" ? (
+        <AudioView embedded />
+      ) : (
+        <VoiceView embedded />
+      )}
     </div>
   );
 }

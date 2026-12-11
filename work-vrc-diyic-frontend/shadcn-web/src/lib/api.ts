@@ -11,9 +11,11 @@ import type {
   NoteDetail,
   NotesListResponse,
   NotesSettingsResponse,
+  ThemeMediaResponse,
   VoiceCloneResponse,
 } from "@/lib/types";
 import type { OpenApiDocument } from "@/lib/endpoints";
+import type { ThemeMediaKind } from "@/lib/themes";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "/api/backend";
 
@@ -91,6 +93,30 @@ export function getEnv(): Promise<EnvResponse> {
 
 export function getOcrCrop(): Promise<Blob> {
   return request<Blob>("/ocr/crop", { parse: "blob" });
+}
+
+export function getThemeMedia(): Promise<ThemeMediaResponse> {
+  return request<ThemeMediaResponse>("/theme-media");
+}
+
+export function uploadThemeMedia(kind: ThemeMediaKind, file: File): Promise<ThemeMediaResponse> {
+  return request<ThemeMediaResponse>(`/theme-media?kind=${kind}`, {
+    method: "POST",
+    body: file,
+    headers: {
+      // 后端按 raw body 接文件，所以不能走默认的 application/json。
+      "Content-Type": file.type || "application/octet-stream",
+      "X-Filename": encodeURIComponent(file.name),
+    },
+  });
+}
+
+export function deleteThemeMedia(kind: ThemeMediaKind): Promise<ApiResult> {
+  return request<ApiResult>(`/theme-media/${kind}`, { method: "DELETE" });
+}
+
+export function themeMediaSrc(kind: ThemeMediaKind, updatedAt: string): string {
+  return apiUrl(`/theme-media/${kind}?v=${encodeURIComponent(updatedAt)}`);
 }
 
 export function saveCfg(patch: Record<string, ConfigValue>): Promise<ApiResult> {

@@ -161,7 +161,7 @@ export function ApiConsoleView() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <PageHeader
         eyebrow="接口调试"
         title="不用离开页面，就能把后端接口跑一遍"
@@ -363,7 +363,7 @@ export function ApiConsoleView() {
       </div>
 
       <Panel title="接口统计">
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div className="rounded-xl border p-3">
             <p className="text-xs text-muted-foreground">接口总数</p>
             <p className="mt-1 text-2xl font-semibold">{library.length}</p>
