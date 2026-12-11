@@ -5,6 +5,7 @@ import * as React from "react";
 import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 
+import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 
 const subscribe = () => () => {};
@@ -22,14 +23,20 @@ export function ThemeToggle({ className }: { className?: string }) {
   return (
     <Button
       type="button"
-      variant="ghost"
-      size="icon"
-      className={className}
+      variant="outline"
+      size="sm"
+      className={cn("h-9 min-w-28 justify-center gap-1.5", className)}
       aria-label={isDark ? "切换到明亮模式" : "切换到黑暗模式"}
       title={isDark ? "切换到明亮模式" : "切换到黑暗模式"}
+      aria-pressed={isDark}
       onClick={() => setTheme(isDark ? "light" : "dark")}
     >
-      {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      {isDark ? (
+        <Moon className="size-4 text-sky-400" />
+      ) : (
+        <Sun className="size-4 text-amber-500" />
+      )}
+      <span>{isDark ? "黑暗模式" : "明亮模式"}</span>
     </Button>
   );
 }

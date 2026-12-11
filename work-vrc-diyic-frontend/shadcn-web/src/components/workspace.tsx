@@ -36,7 +36,6 @@ import { OverviewView } from "@/components/views/overview";
 import { ThemeView } from "@/components/views/theme";
 import { NotesView } from "@/components/views/notes";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 function GithubMark({ className }: { className?: string }) {
@@ -353,19 +352,6 @@ export function Workspace() {
             >
               {sidebarCollapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
             </Button>
-            <Badge variant="outline" className="gap-1.5 font-normal">
-              <span className={cn("size-1.5 rounded-full", connected ? "bg-emerald-500" : "bg-red-500")} />
-              {connected ? "实时连接" : "离线快照"}
-            </Badge>
-            {cfg.mic_on ? (
-              <Badge
-                variant="outline"
-                className="gap-1.5 border-emerald-200 bg-emerald-50 font-normal text-emerald-700 dark:border-emerald-900/60 dark:bg-emerald-950/40 dark:text-emerald-300"
-              >
-                <Mic className="size-3" />
-                麦克风开
-              </Badge>
-            ) : null}
           </div>
           <div className="ml-auto flex items-center gap-2">
             <ThemeToggle />
@@ -374,19 +360,25 @@ export function Workspace() {
               size="sm"
               onClick={() => void updateMic(!cfg.mic_on)}
               disabled={!connected || busy.mic}
-              className="gap-1.5"
+              className="h-9 min-w-28 justify-center gap-1.5"
+              aria-pressed={Boolean(cfg.mic_on)}
             >
               <Mic className={cn(cfg.mic_on && "text-emerald-600")} />
-              <span className="hidden sm:inline">{cfg.mic_on ? "闭麦" : "开麦"}</span>
+              <span>{cfg.mic_on ? "开麦模式" : "闭麦模式"}</span>
             </Button>
             <Button
+              variant="outline"
               size="sm"
               onClick={() => void toggleAll()}
               disabled={!connected}
-              className={cn(anyRunning && "bg-red-600 hover:bg-red-700")}
+              className={cn(
+                "h-9 min-w-28 justify-center gap-1.5",
+                anyRunning && "border-red-500/50",
+              )}
+              aria-pressed={anyRunning}
             >
               <Radio className={cn(anyRunning && "animate-pulse")} />
-              {anyRunning ? "停止" : "开始"}
+              {anyRunning ? "开链模式" : "关链模式"}
             </Button>
           </div>
         </header>

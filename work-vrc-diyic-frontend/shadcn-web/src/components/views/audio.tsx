@@ -5,7 +5,6 @@ import * as React from "react";
 import {
   Cable,
   Ear,
-  Headphones,
   Info,
   Play,
   RefreshCw,
@@ -111,7 +110,13 @@ export function AudioView() {
           </StatusPill>
         }>
           <div className="space-y-5">
-            <LevelMeter label="麦克风电平" db={levels.mic} threshold={Number(cfg.mic_db ?? -40)} active={Boolean(cfg.mic_on)} />
+            <LevelMeter
+              label="麦克风电平"
+              db={levels.mic}
+              history={levels.micHistory}
+              threshold={Number(cfg.mic_db ?? -40)}
+              active={Boolean(cfg.mic_on)}
+            />
             <Field label="输入设备" hint="选您的真实麦克风">
               <DeviceSelect
                 value={cfg.mic_dev}
@@ -157,25 +162,27 @@ export function AudioView() {
                 placeholder="选择回环设备"
               />
             </Field>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border bg-muted/25 p-3">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Headphones className="size-3.5" />
-                  回环电平
-                </div>
-                <LevelMeter label="VRChat 声音" db={levels.loop} active={Boolean(cfg.in_on)} />
-              </div>
-              <div className="rounded-xl border bg-muted/25 p-3">
+            <div className="grid items-start gap-3 sm:grid-cols-2">
+              <LevelMeter
+                label="VRChat 回环"
+                db={levels.loop}
+                history={levels.loopHistory}
+                active={Boolean(cfg.in_on)}
+                accent="violet"
+              />
+              <div className="rounded-2xl border border-border/60 bg-card/70 p-4 shadow-sm">
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Volume2 className="size-3.5" />
                   试听
                 </div>
-                <ToggleRow
-                  title="自己也能听到"
-                  description="把翻译后的声音也放给耳机"
-                  checked={Boolean(cfg.mon_on)}
-                  onCheckedChange={(checked) => void updateCfg({ mon_on: checked })}
-                />
+                <div className="mt-3">
+                  <ToggleRow
+                    title="自己也能听到"
+                    description="把翻译后的声音也放给耳机"
+                    checked={Boolean(cfg.mon_on)}
+                    onCheckedChange={(checked) => void updateCfg({ mon_on: checked })}
+                  />
+                </div>
               </div>
             </div>
             <Field label="监听设备" hint="仅开启“自己也能听到”时生效">

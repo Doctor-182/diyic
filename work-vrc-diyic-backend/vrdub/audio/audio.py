@@ -624,8 +624,13 @@ class Player:
                     pass
         return (None, _mod().paContinue)
 
-def play_pcm(idx: int, pcm, sr: int = 24000, gain: float = 1.0, log=util.log):
-    """同步播一段 PCM（测听 / 自检用）：24k PCM → 设备原生率，写完即关。"""
+def play_pcm(idx: int, pcm, sr: int = 24000, gain: float = 1.0, log=util.log, on_level=None):
+    """同步播一段 PCM（测听 / 自检用）：24k PCM → 设备原生率，写完即关。
+
+    `on_level` 是给“快捷说一句”这种没有常驻 Player 的临时播放用的：
+    按约 80 ms 一块把真实送进声卡的音量算成 dB 回调出去，前端才能画出 TTS 波形。
+    不传这个回调时仍然整段一次写完，和旧行为完全一致。
+    """
     m = _mod()
     p = pa_inst()
     d = p.get_device_info_by_index(int(idx))
@@ -638,9 +643,31 @@ def play_pcm(idx: int, pcm, sr: int = 24000, gain: float = 1.0, log=util.log):
     st = p.open(format=m.paFloat32, channels=ch, rate=rate, output=True,
                 output_device_index=int(idx))
     try:
-        frame = (x.reshape(-1, 1) * np.ones((1, ch), np.float32)).astype(np.float32).tobytes()
-        st.write(frame)
+        if on_level is None:
+            frame = (x.reshape(-1, 1) * np.ones((1, ch), np.float32)).astype(np.float32).tobytes()
+            st.write(frame)
+        else:
+            step = max(1, int(rate * 0.08))
+            flat = np.asarray(x, np.float32).reshape(-1)
+            for start in range(0, flat.size, step):
+                part = flat[start:start + step]
+                if not part.size:
+                    continue
+                try:
+                    rms = float(np.sqrt(np.mean(part * part)))
+                    on_level(20.0 * np.log10(rms + 1e-6))
+                except Exception:                  # noqa: BLE001
+                    pass
+                frame = (part.reshape(-1, 1) * np.ones((1, ch), np.float32)).astype(np.float32).tobytes()
+                st.write(frame)
+                # 按真实播放速度推进，电平时间轴才和耳朵听到的一致
+                time.sleep(part.size / float(rate))
     finally:
+        if on_level is not None:
+            try:
+                on_level(-90.0)
+            except Exception:                      # noqa: BLE001
+                pass
         try:
             st.stop_stream()
             st.close()

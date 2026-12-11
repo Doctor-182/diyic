@@ -183,37 +183,122 @@ export function LevelMeter({
   db,
   threshold,
   active = true,
+  history,
+  accent = "emerald",
 }: {
   label: string;
   db: number;
   threshold?: number;
   active?: boolean;
+  history?: number[];
+  accent?: "emerald" | "violet";
 }) {
   const value = Math.max(-60, Math.min(0, cnNumber(db)));
   const percent = ((value + 60) / 60) * 100;
   const thresholdPercent =
     threshold === undefined ? null : ((Math.max(-60, Math.min(0, threshold)) + 60) / 60) * 100;
+  const points = history?.length
+    ? history.slice(-48)
+    : [...Array.from({ length: 47 }, () => -60), value];
+  const peak = Math.max(...points);
+  const hot = value > -6;
+  const palette = {
+    emerald: {
+      bar: "from-emerald-600 via-emerald-400 to-cyan-300",
+      glow: "bg-emerald-400/20",
+      dot: "bg-emerald-500",
+      ring: "bg-emerald-400/35",
+      rail: "from-emerald-500 via-teal-400 to-cyan-300",
+    },
+    violet: {
+      bar: "from-violet-600 via-fuchsia-400 to-cyan-300",
+      glow: "bg-violet-400/20",
+      dot: "bg-violet-500",
+      ring: "bg-violet-400/35",
+      rail: "from-violet-500 via-fuchsia-400 to-cyan-300",
+    },
+  }[accent];
+  const status = !active ? "已关闭" : value <= -55 ? "静音" : "实时";
   return (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between text-xs">
-        <span className="font-medium">{label}</span>
-        <span className="tabular-nums text-muted-foreground">{Math.round(value)} dB</span>
+    <div
+      className={cn(
+        "relative overflow-hidden rounded-2xl border border-border/60 bg-card/70 p-4 shadow-sm",
+        !active && "opacity-75",
+      )}
+      role="img"
+      aria-label={`${label} 当前 ${Math.round(value)} dB`}
+    >
+      <div
+        className={cn(
+          "pointer-events-none absolute -right-12 -top-16 size-44 rounded-full blur-3xl transition-opacity duration-500",
+          palette.glow,
+          active ? "opacity-100" : "opacity-0",
+        )}
+      />
+      <div className="relative flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="relative flex size-2.5">
+              {active && value > -55 ? (
+                <span className={cn("absolute inline-flex size-full animate-ping rounded-full", palette.ring)} />
+              ) : null}
+              <span className={cn("relative inline-flex size-2.5 rounded-full", active ? palette.dot : "bg-muted-foreground/40")} />
+            </span>
+            <span className="truncate text-sm font-medium">{label}</span>
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">{status}</p>
+        </div>
+        <div className="shrink-0 text-right">
+          <span className={cn("text-2xl font-semibold leading-none tracking-tight tabular-nums", hot && "text-amber-500 dark:text-amber-400")}>
+            {Math.round(value)}
+          </span>
+          <span className="ml-1 text-[11px] text-muted-foreground">dB</span>
+        </div>
       </div>
-      <div className="relative h-2 overflow-hidden rounded-full bg-muted">
-        <div
+
+      <div className="relative mt-4 h-20 overflow-hidden rounded-xl bg-muted/30 px-2 pb-2 pt-3">
+        <span className="pointer-events-none absolute inset-x-2 top-1/3 border-t border-dashed border-border/50" />
+        <span className="pointer-events-none absolute inset-x-2 top-2/3 border-t border-dashed border-border/40" />
+        <div className="relative flex h-full items-end gap-[2px]">
+          {points.map((point, index) => {
+            const bar = Math.max(4, Math.min(100, ((Math.max(-60, Math.min(0, cnNumber(point))) + 60) / 60) * 100));
+            const opacity = active ? Math.max(0.22, Math.min(1, bar / 55)) : 0.14;
+            return (
+              <span
+                key={index}
+                className={cn(
+                  "min-w-[1px] flex-1 rounded-full bg-gradient-to-t transition-[height,opacity] duration-150 ease-out",
+                  active ? (hot ? "from-amber-500 via-orange-400 to-yellow-300" : palette.bar) : "from-muted-foreground/40 to-muted-foreground/15",
+                )}
+                style={{ height: `${bar}%`, opacity }}
+              />
+            );
+          })}
+        </div>
+        {thresholdPercent !== null ? (
+          <span
+            className="pointer-events-none absolute inset-x-0 h-px bg-foreground/30"
+            style={{ bottom: `${thresholdPercent}%` }}
+          />
+        ) : null}
+      </div>
+
+      <div className="relative mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
+        <span
           className={cn(
-            "h-full rounded-full transition-[width] duration-500",
-            active ? "bg-emerald-500" : "bg-muted-foreground/30",
-            value > -6 && "bg-amber-500",
+            "absolute inset-y-0 left-0 rounded-full bg-gradient-to-r transition-[width] duration-500",
+            active ? palette.rail : "from-muted-foreground/30 to-muted-foreground/20",
           )}
           style={{ width: `${Math.max(2, percent)}%` }}
         />
         {thresholdPercent !== null ? (
-          <span
-            className="absolute top-0 h-full w-px bg-foreground/50"
-            style={{ left: `${thresholdPercent}%` }}
-          />
+          <span className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: `${thresholdPercent}%` }} />
         ) : null}
+      </div>
+      <div className="relative mt-2 flex items-center justify-between text-[10px] text-muted-foreground">
+        <span>-60 dB</span>
+        <span className="tabular-nums">峰值 {Math.round(peak)} dB</span>
+        <span>{threshold === undefined ? "0 dB" : `门限 ${Math.round(threshold)} dB`}</span>
       </div>
     </div>
   );

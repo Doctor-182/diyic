@@ -244,9 +244,9 @@ export function OverviewView({
             </div>
             <div className="relative grid gap-3 sm:grid-cols-3">
               {[
-                { id: "A" as const, on: !!cfg.out_on, desc: "中文 → 多语语音" },
-                { id: "B" as const, on: !!cfg.in_on, desc: "多语 → 中文字幕" },
-                { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕多语 → 中文结果" },
+                { id: "A" as const, on: !!cfg.out_on, desc: "中文语音 → 多语语音" },
+                { id: "B" as const, on: !!cfg.in_on, desc: "多语语言 → 中文字幕" },
+                { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕文字 → 识别翻译" },
               ].map((chain) => (
                 <div key={chain.id} className="rounded-xl border bg-muted/40 p-3">
                   <div className="flex items-center justify-between gap-2">
@@ -304,19 +304,19 @@ export function OverviewView({
         <MetricTile
           label="A 链延迟"
           value={formatNumber(chainMetrics(metrics, "A").e2e_p50, " ms")}
-          hint="中文开口到目标语出声"
+          hint="中文语音 → 多语语音"
           accent="blue"
         />
         <MetricTile
           label="B 链延迟"
           value={formatNumber(chainMetrics(metrics, "B").e2e_p50, " ms")}
-          hint="听到多语到中文字幕"
+          hint="多语语言 → 中文字幕"
           accent="green"
         />
         <MetricTile
           label="C 链延迟"
           value={formatNumber(chainMetrics(metrics, "C").e2e_p50, " ms")}
-          hint="屏幕文字到中文结果"
+          hint="屏幕文字 → 识别翻译"
           accent="amber"
         />
       </div>
@@ -328,7 +328,7 @@ export function OverviewView({
           micActive={Boolean(cfg.out_on)}
           tts={levels.tts}
           ttsHistory={levels.ttsHistory}
-          ttsActive={Boolean(cfg.out_on)}
+          ttsActive={levels.tts > -55 || levels.ttsHistory.some((value) => value > -55)}
           loop={levels.loop}
           loopHistory={levels.loopHistory}
           loopActive={Boolean(cfg.in_on)}

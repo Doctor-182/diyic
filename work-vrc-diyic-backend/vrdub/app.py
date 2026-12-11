@@ -1590,9 +1590,18 @@ class App:
                         self.player.push_tts_pcm(pcm, 24000)
                     else:
                         dev = int(self.cfg.get("out_dev", 19))
-                        threading.Thread(target=lambda: audio.play_pcm(
-                            dev, pcm, 24000, float(self.cfg.get("gain", 1.0)), log=util.log),
-                            name="textsend", daemon=True).start()
+                        # 没有常驻 Player（A 链输出没开）时，快捷说一句仍要能让
+                        # 数据概览画出 TTS 波形；临时播放按真实音量回调总线。
+                        def _play_text():
+                            try:
+                                self.bus.level("TTS", -90.0)
+                                audio.play_pcm(
+                                    dev, pcm, 24000, float(self.cfg.get("gain", 1.0)),
+                                    log=util.log,
+                                    on_level=lambda db: self.bus.level("TTS", db))
+                            finally:
+                                self.bus.level("TTS", -90.0)
+                        threading.Thread(target=_play_text, name="textsend", daemon=True).start()
                     spoke = True
             except Exception as e:                      # noqa: BLE001
                 err = (err + "；" if err else "") + "合成失败：%r" % (e,)
