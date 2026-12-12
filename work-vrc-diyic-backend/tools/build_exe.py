@@ -3,13 +3,13 @@ r"""把源码打成 Windows 程序目录（PyInstaller onedir），并补齐模�
 
 为什么是 onedir 而不是 onefile：
 - onefile 每次启动要把 300 MB 解压到 %TEMP%，首启 5–10 s、磁盘翻倍、还容易被杀软误判；
-- onedir 是「VRDub.exe + _internal\ + models\」并列，双击就走，冷启动 2 s 内。
+- onedir 是「VRDub.exe + _internal\ + .model\」并列，双击就走，冷启动 2 s 内。
 
 产物结构（dist\exe\VRDub\）：
     VRDub.exe            主程序（窗口子系统，没有控制台黑框）
     _internal\           Python 运行时、8 个三方库（前端不在安装包内）
-    models\sensevoice\  本地识别模型（228 MB）
-    models\ocr\         屏幕 OCR 模型（24 MB）
+    .model\sensevoice\  本地识别模型（228 MB）
+    .model\ocr\         屏幕 OCR 模型（24 MB）
 
 用法：
     py -3.12 tools\build_exe.py                # 完整构建 + 冒烟
@@ -41,18 +41,18 @@ SMOKE_PORT = 8912          # 避开平时占着的 8899
 
 # 模型清单：必需（装进安装包）；anime-whisper 732 MB 是可选备用，不进来
 MODEL_FILES = [
-    "models/sensevoice/model.int8.onnx",
-    "models/sensevoice/tokens.txt",
-    "models/ocr/japan_rec.onnx",
-    "models/ocr/japan_dict.txt",
-    "models/ocr/ch_PP-OCRv4_det_infer.onnx",
-    "models/ocr/ch_PP-OCRv4_rec_infer.onnx",
-    "models/ocr/config_ch.yaml",
-    "models/ocr/config_ja.yaml",
-    "models/spk/voxceleb.onnx",
+    ".model/sensevoice/model.int8.onnx",
+    ".model/sensevoice/tokens.txt",
+    ".model/ocr/japan_rec.onnx",
+    ".model/ocr/japan_dict.txt",
+    ".model/ocr/ch_PP-OCRv4_det_infer.onnx",
+    ".model/ocr/ch_PP-OCRv4_rec_infer.onnx",
+    ".model/ocr/config_ch.yaml",
+    ".model/ocr/config_ja.yaml",
+    ".model/spk/voxceleb.onnx",
 ]
 
-# GGUF 档（tools/fetch_asr_models.py 下到 models/asr）——只在 --with-gguf 时进包
+# GGUF 档（预先放到 .model/asr）——只在 --with-gguf 时进包
 GGUF_FILES = [
     "Qwen3-ASR-1.7B-Q5_K_M.gguf",
     "Qwen3-ASR-0.6B-Q8_0.gguf",
@@ -144,7 +144,7 @@ def copy_models() -> None:
         src = os.path.join(ROOT, rel.replace("/", os.sep))
         dst = os.path.join(APP_DIR, rel.replace("/", os.sep))
         if not os.path.isfile(src):
-            raise SystemExit("缺模型文件：%s（先跑 tools/fetch_models.py）" % rel)
+            raise SystemExit("缺模型文件：%s（先手动下载并放到 .model 对应目录）" % rel)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)
         total += os.path.getsize(dst)
@@ -188,10 +188,10 @@ def copy_asr_runtime() -> None:
     log("GGUF 运行库就位 %.1f MB" % n)
     m = 0
     for fn in GGUF_FILES:
-        src = os.path.join(ROOT, "models", "asr", fn)
+        src = os.path.join(ROOT, ".model", "asr", fn)
         if not os.path.isfile(src):
-            raise SystemExit("缺模型 %s（先跑 tools/fetch_asr_models.py --download）" % fn)
-        dst = os.path.join(APP_DIR, "models", "asr", fn)
+            raise SystemExit("缺模型 %s（先把 GGUF 放到 .model/asr）" % fn)
+        dst = os.path.join(APP_DIR, ".model", "asr", fn)
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copy2(src, dst)
         m += os.path.getsize(dst)

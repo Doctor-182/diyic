@@ -1,11 +1,11 @@
 # VRChat 实时同传（vrdub）
 
-把我说的中文（或自动识别到的其它语言）**边说边用目标语说出来**（我的克隆音色，默认日语），把对方说的多语**实时变中文字幕**，对方打的字**识别成中文显示在网页上**。
+把我说的中文（或自动识别到的其它语言）**边说边用目标语说出来**（我的克隆音色，默认日语），把对方说的多语**实时变字幕目标语**（默认中文，可选日/英/韩），对方打的字**按所选译文语言显示在网页上**。
 延迟：**我说完最后一句 → 对方听到日语，中位 0.46–0.85 s，长句最差 p90 1.1–2.7 s（最好的一句 0.17 s，部分句子我还没说完就开口了）**；对方说完 → 中文字幕 **0.30 s**。这是本机 8 次评测的分布（p50 0.46 / 0.48 / 0.55 / 0.63 / 0.84 / 0.85 / 1.38 s；p90 1.11–2.73 s），抖动几乎全来自云端 ASR 与 TTS 首包（ASR 0.4–3.2 s、TTS 0.74–1.20 s），逐句数据在 `.data/bench.md`。
 
 前后端分开启动：在 `work-vrc-diyic-backend` 目录设置 `PYTHONPATH`、`PYTHONIOENCODING`、`PYTHONUNBUFFERED` 后执行 `python -m vrdub.app`，后端监听 `http://127.0.0.1:8899/`（具体命令见 `docs/004_快速使用.md`）；再进入 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，浏览器手动打开 `http://127.0.0.1:3399`，然后直接对着麦克风说话。
 
-> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`，统一用 `pip install -r requirements.txt` 安装到当前 Python 环境）。本地模型在 `models\`，缺什么跑 `python tools/fetch_models.py --check`。云端 key 放 `work-vrc-diyic-backend\.config\.env.local`（首次启动会把旧用户目录和项目目录里的 `.env.local`、配置与 SQLite 数据库搬到后端 `.config` / `.data`），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
+> **依赖**：Python 3.12 + `numpy / pyaudiowpatch / onnxruntime / rapidocr-onnxruntime / opencv-python / Pillow / PyYAML / FastAPI / Uvicorn`（锁版本见 `requirements.txt`，统一用 `pip install -r requirements.txt` 安装到当前 Python 环境）。本地模型统一放在后端 `.model\`，仓库不再携带权重；缺什么按 `docs/004_快速使用.md` 里的 `curl` 命令手动下载。云端 key 放 `work-vrc-diyic-backend\.config\.env.local`（首次启动会把旧用户目录和项目目录里的 `.env.local`、配置与 SQLite 数据库搬到后端 `.config` / `.data`），变量名见 `.env.example`。三件套全部走套餐端点，不额外计费。
 
 > **用户数据在哪**：配置 `work-vrc-diyic-backend\.config\settings.json`、日志 `work-vrc-diyic-backend\.log\`、截图与语料 `work-vrc-diyic-backend\.data\`。源码运行时这三个目录都在后端根目录，安装版则在安装目录，不再写用户目录；删掉它们等于恢复出厂。
 
@@ -24,10 +24,9 @@ vrdub/            程序本体（一个包，一条进程起全部）
   runtime/        FastAPI + Uvicorn + SSE、热键、OSC
 work-vrc-diyic-frontend/
   shadcn-web/     控制台（`Next.js` + `React` + `shadcn/ui`，需构建）
-scripts/          评测/打包脚本（_env.bat 统一探测解释器）
 tools/            长期工具：延迟报表、模型检查、设备探针、注入测试
-tests/            真值表：回声判定、云端优先、语言闸、翻译质量
-models/           本地模型（权重不入库，见 tools/fetch_models.py）
+tests/            真值表：回声判定、语言闸、翻译质量
+.model/           本地模型（权重不入库，用户按 docs/004 手动下载）
 docs/             内容分析、工艺排查、链路追踪、快速使用、接口文档
 ```
 
@@ -42,7 +41,7 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 5. 先在前端点「试听」——耳机里听到目标语（默认日语）= TTS 通了；再点「回环自测」——表格里冒出 A 链中文→目标语两行 = 整条链路通了。
 6. 进 VRChat 说话。别人听到的是目标语（默认日语），您自己在网页控制台里看到原文 + 目标语译文。
 
-**启动就一个图标**：桌面上的「VRDub 无言势」只负责打开已经运行的前端 `http://127.0.0.1:3399`，不会拉起后端、也不会打开旧页面。这个图标跑的是 `scripts\打开控制台.vbs`；前端需另外执行 `npm run dev`。丢了就双击 `scripts\建桌面快捷方式.ps1` 重新生成。
+**启动入口**：项目不再提供桌面快捷方式或启动脚本，统一手动打开前端 `http://127.0.0.1:3399`；前端需另外执行 `npm run dev`，后端只负责 `http://127.0.0.1:8899/` 的 API。
 
 **监听（自己听得见合成音）**：合成音默认同时放两路—— `CABLE Input`（给 VRChat 送出去）和你的耳机（`我的监听` 选的设备）。
 所以目标语念出来的时候您自己也听得见，能当场判断音色/语速对不对。控制台「监听开关」关掉就只剩虚拟线（纯给别人听）。
@@ -70,17 +69,17 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
  扬声器 Loopback ──VAD──▶ 识别 ──▶ 翻译 ──▶ 字幕（只看不上屏，绝不回灌 chatbox）
 
                     ┌──────────── 对方打字（C 链 · 屏）
- 屏幕区域 OCR ──▶ 识别 ──▶ 翻译 ──▶ 网页控制台显示中文
+ 屏幕区域 OCR ──▶ 识别 ──▶ 翻译 ──▶ 网页控制台显示目标语
 ```
 
 - **A 链**：我说话 → 目标语出声（中文转多语，默认日语）。想换成**自己的声音**就录 10–20 秒样本点一下克隆（见下文「音色克隆」），克隆好的音色会出现在音色卡里，选中即用。TTS 用**克隆音色 t3**（`qwen-audio-3.0-tts-plus-t3-…`），对方听到的是「像我在说目标语」。
-- **B 链**：对方说话 → 中文（多语转中文）。**译文只在本机显示**，不会进 VRChat chatbox。
+- **B 链**：对方说话 → 字幕目标语（默认中文，可选日语、英语、韩语）。**译文只在本机显示**，不会进 VRChat chatbox。
   B 链的输入走 **Windows 进程回环**（`AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK`）：只采 `VRChat.exe` 这个进程树的声音，所以你的麦克风、系统提示音、我们自己合成的目标语监听都不会被当成「对方说话」再翻一遍。VRChat 输出继续走耳机，照旧听得见对方，不需要改声卡设置。日志应有一行 `[procloop] 进程回环开：PID xxxx ...VRChat.exe`。
-- **C 链**：对方打字 → 中文显示在网页控制台；不再有游戏内原位浮现层，避免遮住画面。
+- **C 链**：对方打字 → 按所选译文语言显示在网页控制台；不再有游戏内原位浮现层，避免遮住画面。
   默认是 **「按一下识别一帧」**（`ocr_mode=hotkey`）：**F5**/**F6** 抓当前这一帧、**F7** 切成常驻轮询。
   不再提供桌面框选器，识别区域由前端“屏幕识别”页或 `cfg.ocr_region` 的固定像素坐标决定；换分辨率或 UI 缩放后要重新填坐标。
   这样不占 CPU、也不会去读桌面上的字——VRChat 聊天框不动的时候，常驻轮询是纯浪费。
-  语种不止日语：**自动 / 日 / 英 / 中 / 韩 / 俄 / 其它**（`cfg.ocr_src`）。自动=先本地认，认不出来才升级。
+  OCR 识别固定自动逐行判断（`cfg.ocr_src=auto`），先本地认，认不出来才升级；译文目标由 `cfg.ocr_dst` 选择**中文 / 日语 / 英语 / 韩语**。
   本地只有中、日两套字库（中文字库连拉丁字母一起认），韩文/俄文/泰文这种字符集本地必然乱码，
   所以「认不出来」时用**视觉抄字**兜底：det 框照旧本地（DB 检测，跟语种无关，25–40 ms），
   只把「认字」这一步交给多模态模型（`qwen3.6-flash`，模型端点上的 qwen3-vl-* 全是 404，只有它能用），
@@ -158,18 +157,17 @@ docs/             内容分析、工艺排查、链路追踪、快速使用、�
 
 | 链 | 默认 | 识别耗时（实测） | 适用 |
 |---|---|---|---|
-| A（我说 → 对方语种） | hybrid 本地优先 | 本地 31–103 ms，云端校正只改字幕 | 说话要快，句子短、近讲 |
-| B（VRChat 里的人/歌 → 中文） | hybrid 本地优先 | 本地 79–351 ms（p50 79），云端后台校正 | 看字幕要跟得上说话 |
-| B 对唱歌/远场更准 | cloud 云端 | 0.34–13.2 s（抖动极大） | 只在不介意等几秒时用 |
+| A（我说 → 对方语种） | cloud 云端 | 0.34–13.2 s（抖动极大） | 默认；准度优先 |
+| B（VRChat 里的人/歌 → 中文） | cloud 云端 | 0.34–13.2 s（抖动极大） | 默认；准度优先 |
+| B 对近讲/低延迟 | local 本地 | 79–351 ms（p50 79） | 远场/唱歌/多人容易听错 |
 
-B 链原来默认走云端。2026-11-19 用 5 条日语素材做同一素材对比：**本地 143–351 ms，云端 340–13 236 ms，文本相似度 1.00（一模一样）**，所以默认改成 hybrid——字幕 p50 从 250–400 ms 降到 **80 ms**，最坏情况也从「偶尔等 1–13 s」变成「永远 ~150 ms 先出字、云端再校正」。
+两条链默认都用云端，追求识别准度；需要低延迟时可在控制台切到本地或 GGUF。本地档失败时只返回空结果，不会再偷偷改走云端，避免用户以为选了本地却仍然产生云端请求。
 
 云端引擎下**投机识别不占链线程**（后台线程 + 同时只跑一条 + 最小间隔 asr_spec_gap 1.5 s + 单次超时 asr_spec_timeout 6 s），所以收尾永远不会被投机挡住：实测云端对 5–11 s 的长段/唱歌会飘到 6–19 s，串行跑就会把后面每句都堵死。
-系统卡里那条「识别方式（两条链一起改）」是快捷方式，等价于同时改两个。
 
 ### 本地 GGUF 三档 + sv 档：真·离线、自带标点（可选），带显存看门
 
-云端慢、SenseVoice 不带标点也不判语种，所以除了「本地 /hybrid / 云端」，两条链的「识别」下拉里还多了三个**本地大模型档**。它们靠 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)（ggml，CUDA/Vulkan）跑 GGUF 量化模型，控制台里选一下、下一段就换过去：
+云端慢、SenseVoice 不带标点也不判语种，所以除了「本地 / 云端」，两条链的「识别」下拉里还多了三个**本地大模型档**。它们靠 [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp)（ggml，CUDA/Vulkan）跑 GGUF 量化模型，控制台里选一下、下一段就换过去：
 
 | 档（`asr_engine_*`） | 模型 | 体积 | 显存 | 实测单段 | 语种判定 | 标点 |
 |---|---|---|---|---|---|---|
@@ -287,20 +285,20 @@ Qwen3-ASR 的输出协议是「先写一句 `language Japanese<asr_text>` 再写
 
 模型与运行库不进 git、也不在默认安装包里（3 GB + 1 GB）。换机器/给朋友装：
 
-```bat
-python tools\fetch_asr_models.py --check      :: 看缺什么
-python tools\fetch_asr_models.py --all        :: 下模型（走 HF，可加 --proxy http://127.0.0.1:2080）
-scripts\打包.bat                              :: 默认安装包不带 GGUF
+```text
+# 三个模型放到 .model\asr：
+# Qwen3-ASR-1.7B-Q5_K_M.gguf、Qwen3-ASR-0.6B-Q8_0.gguf、Fun-ASR-Nano-2512-Q8_0.gguf
+python tools\build_installer.py --rebuild     :: 默认安装包不带 GGUF
 python tools\build_exe.py --with-gguf         :: 要带就显式加（安装包会涨到 1.5 GB 以上）
 ```
 
-CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库，**只认 PATH、不认自己所在目录**，所以本机没装 CUDA Toolkit 时必须把 `cublas64_12.dll / cublasLt64_12.dll / cudart64_12.dll` 放进 `transcribe_cpp_native_cu12\_native` 并由 `asr_gguf._env_setup()` 把该目录前置进 PATH（`fetch_asr_models.py --runtime` 已经这么装）。缺了会报 `BackendError: backend error (status 8)`。
+CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库，**只认 PATH、不认自己所在目录**，所以本机没装 CUDA Toolkit 时必须把 `cublas64_12.dll / cublasLt64_12.dll / cudart64_12.dll` 放进 `transcribe_cpp_native_cu12\_native` 并由 `asr_gguf._env_setup()` 把该目录前置进 PATH。缺了会报 `BackendError: backend error (status 8)`。
 
 ### 分人：字幕前标 1/2/3（B 链）
 
 酒吧、KTV 这种多人在场的场景，光有译文没用——得知道这句是谁说的。做法是**段级声纹 + 在线聚类**，不依赖模型内部能力（Qwen3-ASR 的 GGUF 只有 ASR 一个角色，`diarize_session()` 直接抛 `UnsupportedRole`；transcribe.cpp 的 Sortformer 通道要 Openresearchtools 那个 fork 的元数据键，官方 GGUF 装不进去）。
 
-- 模型：`models/spk/voxceleb.onnx`（ECAPA-TDNN VoxCeleb，80 MB，前处理折进图，输入就是原始 16 kHz 波形，输出 192 维向量）。
+- 模型：`.model/spk/voxceleb.onnx`（ECAPA-TDNN VoxCeleb，80 MB，前处理折进图，输入就是原始 16 kHz 波形，输出 192 维向量）。
 - 时机：VAD 已经切好段，段定稿后把**同一段音频**丢进独立线程算向量（2 线程 ONNX 最快；实测空闲 77–122 ms/段，VRChat + qwen17 同跑时 385–445 ms）。字幕照常先出，编号等到算完再补，网页里的同一句会原地更新。
 - 判定：余弦 ≥ `spk_th`（默认 0.72）归最近的簇，否则开新簇；簇中心 EMA 0.3 慢慢跟。
 - **人名与存档**：名单落在 `work-vrc-diyic-backend\.config\speakers.json`（中心向量 + 编号 + 名字 + 段数 + 最后出现），重启程序、重启电脑都还在，起过名字的**永不被淘汰**。B 链卡下面一行可以选人起名：左下拉选「阿明 · 42 段」，中间填名字点「保存」，字幕立刻从 `3 …` 变成 `阿明 …`（同一行原地换字）；「删掉这位」只忘掉一个人，「全清」整个重来。
@@ -330,7 +328,7 @@ CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库�
 
 1. **输入中文**：输入框里打字，回车或点“发送”；
 2. **两个开关**：可选“合成语音”“发到聊天框”，都关掉就只做本地试译；
-3. **开麦/闭麦**：到“配置中心 → 声音设置”切换麦克风；
+3. **开麦/闭麦**：点网页顶部的“开麦模式/闭麦模式”按钮切换麦克风；
 4. **语义不变**：走 `POST /api/text_send`——翻译 → 可选合成 → 可选发进 VRChat 聊天框，**不占用 A 链的麦克风**，所以跟“说话”可以同时用。
 
 语义按「花的每一分钱都要知道为什么」定：目标语言是中文就不调翻译（ms=0）；**翻译失败不发聊天框**（宁可不发也不发原文），这段标 `drop` 并在日志里留原因；合成失败仍然发文字（你能说话就行，声音是附加项）；两个勾都取消就只是本地试译，一分钱不花。返回体里带 `mt_ms` / `tts_ms` / `audio_s`，面板上直接显示实测耗时。
@@ -367,7 +365,7 @@ CUDA 版的 `ggml-cuda.dll` 用裸名 `LoadLibraryA("cublas64_12.dll")` 找库�
 1. **精修耗时只写 `refine_ms`，绝不覆盖 `asr_ms`**——混进去会把识别 p50 整个拉歪（云端对一句话精修 9.5 s、一个字没改的段很常见）。
 2. **<0.9 s 的碎片不精修**：云端对「喂」「嗯」要 9.1–9.5 s，改出来的差别只有一个逗号。
 3. **精修不动已经排进 TTS 的音频**：只改字幕/译文，说话节奏不受影响。
-4. **A 链（我说话→对面听日语）不享受精修**：`chains.py:379` 定稿识别一出来就同步 `_translate_speak`（翻译+入队 TTS），`_refine_async`（`chains.py:635`）是之后才跑的后台任务，改的是**已经念出去那句**的字幕。所以 A 链要提质只能把更准的识别放到翻译之前（`_cloud_now` + `cloud_wait` 那条同步二次确认），不能在精修上找。精修的收益全在 B 链字幕（B 链不出声，改了不重念）。
+4. **A 链（我说话→对面听日语）不享受精修**：`chains.py:379` 定稿识别一出来就同步 `_translate_speak`（翻译+入队 TTS），`_refine_async`（`chains.py:635`）是之后才跑的后台任务，改的是**已经念出去那句**的字幕。所以 A 链要提质只能把更准的识别放到翻译之前（直接选云端或 GGUF），不能在精修上找。精修的收益全在 B 链字幕（B 链不出声，改了不重念）。
 
 ### 引擎怎么选：注册表 + 机器条件（换机器不改代码）
 
@@ -413,11 +411,11 @@ python tools/asr_ab.py --list
 | TTS 首包 | **p50 867 / p90 1 198 ms**（地板 ~750 ms） | `qwen-audio-3.0-tts-plus`，与文本长度基本无关 |
 | **句尾 → 日语开口（A 链）** | **p50 463–1 381 ms / p90 1 112–2 725 ms** · 最快 167 · 最慢 3 119（8 次评测区间） | 中位数已经贴着 TTS 首包地板再加半个气口；部分句子为负（我还没说完就开口了） |
 | **起话 → 日语开口（A 链）** | p50 2.6 s / p90 3.7 s | 含我说话的时长（一句话本身 2–4 s），所以短句体感几乎「同传」 |
-| **对方说完 → 中文字幕（B 链）** | **p50 300 ms / p90 313 ms** | 只出字幕不出声；长句为负（字幕先于对方句子结束就上屏） |
+| **对方说完 → 字幕目标语（B 链）** | **p50 300 ms / p90 313 ms** | 只出字幕不出声；长句为负（字幕先于对方句子结束就上屏） |
 | 精修（后台第二遍，不改上面的数） | 云端 1.4–9.5 s · 本地显卡 0.31–0.35 s | 只刷字幕/译文，不挡字幕也不挡出声 |
-| 屏幕气泡 → 中文（C 链单帧，日/英/中） | **本地识别 190–350 ms + 翻译 ~300 ms** | F6 按下去到网页出现中文，实测 480–580 ms |
-| 屏幕气泡 → 中文（C 链单帧，韩/俄等视觉抄字） | **识别 0.9–1.2 s + 翻译 ~300 ms** | 换字符集只能走多模态，多花 0.6–1.0 s |
-| 屏幕气泡 → 中文（C 链常驻轮询） | 轮询 350 ms + OCR ~100 ms + 翻译 ~300 ms | 稳态一屏一改，不追 60 fps |
+| 屏幕气泡 → 目标语（C 链单帧，日/英/中） | **本地识别 190–350 ms + 翻译 ~300 ms** | F6 按下去到网页出现译文，实测 480–580 ms |
+| 屏幕气泡 → 目标语（C 链单帧，韩/俄等视觉抄字） | **识别 0.9–1.2 s + 翻译 ~300 ms** | 换字符集只能走多模态，多花 0.6–1.0 s |
+| 屏幕气泡 → 目标语（C 链常驻轮询） | 轮询 350 ms + OCR ~100 ms + 翻译 ~300 ms | 稳态一屏一改，不追 60 fps |
 
 **想更快**：控制台把「句尾静音」从 0.50 s 调到 0.35 s（每快 0.15 s，代价是有人说话带停顿会被切成两句）。
 **想更准**：把「最少提交字数」从 8 调到 12，碎句更少、出话稍晚。
@@ -478,7 +476,7 @@ vrdub/
   vision/            屏幕 OCR 链、截屏
   runtime/           HTTP + SSE、子进程入口、热键、OSC、窗口客户端
 docs/               001 内容分析、002 工艺排查、003 链路追踪、004 快速使用、005 接口文档
-models/              本地模型：sensevoice/、ocr/
+.model/              用户自行下载的模型：sensevoice/、ocr/、asr/
 tools/               开发期探针（mt_quality / tts_micro / live_loop / ocr_probe …）
 tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用子密钥打你的网关
 .config/             配置与密钥
@@ -499,7 +497,7 @@ tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用
 6. **C 链（屏幕 OCR）还没做好**：链路是通的（截图→识别→翻译→网页显示），但只在小窗口截图上验证过；跟着画面变化连续识别、多语种切换、游戏内复杂背景都还没调稳。所以默认 **`ocr_on=false`**。现状与缺口见本节第 4 条。
 7. **音色克隆还不完善**：录音→转码→上传→训练轮询→切音色这条链能跑通，但样本处理只做了「下混 + 24 kHz 重采样 + 峰值归一（上限 +30 dB）」，没有降噪、没有静音裁边、没有多段拼接；克隆音色在长句/情绪句上的稳定性也没做过主观评测。另外**套餐 key 不支持音色复刻模型**（HTTP 404 `Model not exist.`），会自动转按量 key，没配按量 key 就会失败。
 8. **没有托盘、没有自更新**：退出就是关掉后端；升级要重新下安装包（配置、数据、日志都在安装目录，不会丢）。
-9. **GGUF 三档默认不在安装包里**：运行库（transcribe_cpp + CUDA 版 DLL）1.0 GB、三个模型 3.1 GB，全塞进去安装包会从 264 MB 涨到 1.5 GB 以上，所以默认只装 SenseVoice（252 MB）。要用 Qwen3-ASR / Fun-ASR：跑一次 `python tools\fetch_asr_models.py --all`，或者自建时用 `tools\build_exe.py --with-gguf`。另外 **CUDA 版本吃显存档位**：1.7B 常驻 1441 MiB，VRChat 自己在 8 GB 卡上已经占 4.4–4.6 GB，切之前先看一眼控制台「系统」卡里的显存。
+9. **模型不再随仓库或安装包分发**：构建前先把 `.model\` 按 `docs/004_快速使用.md` 备齐；要带 GGUF 三档时用 `tools\build_exe.py --with-gguf`。另外 **CUDA 版本吃显存档位**：1.7B 常驻 1441 MiB，VRChat 自己在 8 GB 卡上已经占 4.4–4.6 GB，切之前先看一眼控制台「系统」卡里的显存。
 10. **一次只能驻留一个 GGUF 档**（这是设计，不是缺陷）：切档要重新载入，1.7B 约 2.8 s，期间那一段识别走本地 SenseVoice 兜底。
 
 ---
@@ -508,9 +506,9 @@ tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用
 
 这是个**正常 git 仓库**（`main` 分支，历史从 0.9.0-dev 起），不是「一堆文件打包」。
 
-**仓库里有什么**：源码 `vrdub/`、脚本 `scripts/`、工具 `tools/`、真值表 `tests/`、文档 `docs/`、模型配置与词表、`pyproject.toml` / `requirements.txt`。提交只有 1.5 MB 量级。
+**仓库里有什么**：源码 `vrdub/`、工具 `tools/`、真值表 `tests/`、文档 `docs/`、`pyproject.toml` / `requirements.txt`。提交只有 1.5 MB 量级。
 
-**仓库里没有什么**（`.gitignore` 挡住）：权重 `models/**/*.onnx|bin`、运行产物 `.config/ .data/ .log/ dist/`、日志、以及**任何密钥**——`.env.local` 永不入库，模板是 `.env.example`。
+**仓库里没有什么**（`.gitignore` 挡住）：`.model/` 下的所有权重、运行产物 `.config/ .data/ .log/ dist/`、日志、以及**任何密钥**——`.env.local` 永不入库，模板是 `.env.example`。
 
 **别人拿到手怎么跑**：
 
@@ -518,7 +516,6 @@ tools\relay.py       子密钥网关：套餐只有一把 key 时，让别人用
 git clone <仓库地址> vrdub
 cd vrdub\work-vrc-diyic-backend
 py -3.12 -m venv .venv && .venv\Scripts\pip install -r requirements.txt
-python tools\fetch_models.py --check     :: 缺什么会列出来
 mkdir ".config" 2>nul
 copy .env.example ".config\.env.local"  :: 填自己的 DASHSCOPE_TOKENPLAN_KEY
 set "PYTHONPATH=%CD%"
@@ -530,7 +527,7 @@ cd ..\work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 :: 浏览器手动打开 http://127.0.0.1:3399
 ```
 
-模型权重（228 MB + 9 MB）放 GitHub Release 附件或网盘，解压到 `models/` 即可；`tools/fetch_models.py` 能自动下 OCR 那两个。
+模型权重（SenseVoice、OCR、GGUF、说话人）已从仓库移除，按 `docs/004_快速使用.md` 的 `curl` 命令下载到 `.model/` 即可。
 
 **他的配置与他自己的 key**：默认读后端根目录的 `.config\`，配置、数据、日志都跟这一份后端目录走；换一份目录部署就是另一套设备序号和 key，不会串。
 
@@ -560,20 +557,20 @@ cd ..\work-vrc-diyic-frontend\shadcn-web && npm install && npm run dev
 
 ## 9. 打成安装包（给朋友的那种）
 
-`scripts\打包.bat` 一次做完三件事：PyInstaller onedir → 复制模型 → Inno Setup 出安装包。产物 `dist\installer\VRDub-<版本>-setup.exe`。
+打包分两步：`python tools\build_exe.py` 做 PyInstaller onedir 并补模型，`python tools\build_installer.py --rebuild` 再出 Inno Setup 安装包。产物 `dist\installer\VRDub-<版本>-setup.exe`。
 
 | 项 | 实测值 |
 | --- | --- |
 | 安装包 | **264.5 MB**（lzma2/max 压缩，耗时约 3.5 min） |
-| 装完占地 | **591 MB**（程序 + `_internal` + 内置模型 252.7 MB） |
+| 装完占地 | 程序 + `_internal`；模型另放 `.model\`，不随安装包分发 |
 | 首次启动 | 3–5 s 载入 SenseVoice，随后 `/api/health` 就绪 |
 | 装在哪 | `%LOCALAPPDATA%\Programs\VRDub`（默认，可选） |
 | 用户数据 | 安装目录的 `.config\`、`.data\`、`.log\`，卸载时问一句要不要一起删 |
 
-**安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 9 个依赖）、`models\` 里识别的 8 个权重、图标与版本资源。新版前端不随安装包分发，朋友需要另外拿到 `work-vrc-diyic-frontend/shadcn-web` 并执行 `npm install && npm run build`。
+**安装包里有什么**：`VRDub.exe`（同目录 `_internal\` 是 Python 3.12 与 9 个依赖）、图标与版本资源。模型需要按 `docs/004_快速使用.md` 单独下载到 `.model\`；新版前端不随安装包分发，朋友需要另外拿到 `work-vrc-diyic-frontend/shadcn-web` 并执行 `npm install && npm run build`。
 
 **安装包里没有什么**：任何密钥。装完第一次开要填一次 key（前端控制台底部「密钥」卡，粘贴 + 保存 → 自动写进安装目录 `.config\.env.local` 并当场自检 HTTP 200）。
 
 **不再有 UI 子进程**：浮窗、弹幕、悬浮球、说话人窗口和区域框选器全部移除，后端只保留一条 Python 主进程；网页控制台是唯一的 UI。
 
-**改代码之后怎么重打**：`scripts\打包.bat`（会先删旧的 `dist\exe`）。只想看界面就按 `docs/004_快速使用.md` 设置环境变量后执行 `python -m vrdub.app`，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套 `.config`、`.data`、`.log`。
+**改代码之后怎么重打**：先执行 `python tools\build_exe.py`，再执行 `python tools\build_installer.py --rebuild`。只想看界面就按 `docs/004_快速使用.md` 设置环境变量后执行 `python -m vrdub.app`，再进 `work-vrc-diyic-frontend/shadcn-web` 执行 `npm run dev`，两条路共用同一套 `.config`、`.data`、`.log`。

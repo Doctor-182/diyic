@@ -8,7 +8,7 @@ onnxruntime（见 asr.py 的 LocalASR），两套运行时互不相干。
 显存压力下换出换入比慢一点更致命）。所以这里只有一个 Resident 单例：要换模型必须先
 release 掉旧的，_lock 保证两个链线程不会同时各自载入一份。
 
-模型目录：cfg.asr_gguf_dir（空 = <程序目录>\models\asr）。
+模型目录：cfg.asr_gguf_dir（空 = <程序目录>\.model\asr）。
 CUDA 运行库：transcribe_cpp_native_cu12 由 pip 安装，运行时把它的 _native 目录
 放进 PATH（ggml-cuda.dll 用裸名 LoadLibraryA("cublas64_12.dll") 找库，只认 PATH）。
 """
@@ -45,14 +45,14 @@ _LANG_HINT = {"ja": "ja", "zh": "zh", "en": "en", "ko": "ko", "yue": "yue"}
 
 
 def model_dir(cfg=None) -> str:
-    r"""模型目录：cfg.asr_gguf_dir 优先，空则 <程序目录>\models\asr。"""
+    r"""模型目录：cfg.asr_gguf_dir 优先，空则 <程序目录>\.model\asr。"""
     want = ""
     if cfg is not None:
         try:
             want = str(cfg.get("asr_gguf_dir") or "").strip()
         except Exception:                        # noqa: BLE001
             want = ""
-    return want or os.path.join(_paths.ROOT, "models", "asr")
+    return want or os.path.join(_paths.ROOT, ".model", "asr")
 
 
 def path_of(eid, cfg=None) -> str:

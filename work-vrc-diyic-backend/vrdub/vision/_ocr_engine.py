@@ -33,18 +33,18 @@ from vrdub.core import paths as _paths
 def _installed_model_dir() -> str:
     """返回 pip 安装的 rapidocr_onnxruntime 自带模型目录（没有就返回空串）。
 
-    这里只认“已经 pip 安装”的包；项目自己的模型仍然优先放在 models/ocr/ 下。
+    这里只认“已经 pip 安装”的包；项目自己的模型仍然优先放在 .model/ocr/ 下。
     """
     try:
         import rapidocr_onnxruntime as _r
     except Exception:                                  # noqa: BLE001
         return ""
-    p = os.path.join(os.path.dirname(os.path.abspath(_r.__file__)), "models")
+    p = os.path.join(os.path.dirname(os.path.abspath(_r.__file__)), ".model")
     return p if os.path.isdir(p) else ""
 
 
 # ---------------------------------------------------------------- 默认模型
-# 一律相对程序目录（models\ocr\）；找不到再回到依赖目录里翻（源码跑、没把模型放进去时）。
+# 一律相对程序目录（.model\ocr\）；找不到再回到依赖目录里翻（源码跑、没把模型放进去时）。
 def _pick(*rels: str) -> str:
     for rel in rels:
         p = os.path.join(_paths.ROOT, rel)
@@ -59,16 +59,16 @@ def _pick(*rels: str) -> str:
     return os.path.join(_paths.ROOT, rels[0])
 
 
-_MODEL_DIR = os.path.join(_paths.ROOT, "models", "ocr")
+_MODEL_DIR = os.path.join(_paths.ROOT, ".model", "ocr")
 DEFAULT_MODELS = {
-    "det": _pick("models/ocr/ch_PP-OCRv4_det_infer.onnx",
-                 "rapidocr_onnxruntime/models/ch_PP-OCRv4_det_infer.onnx"),
-    "rec_ch": _pick("models/ocr/ch_PP-OCRv4_rec_infer.onnx",
-                    "rapidocr_onnxruntime/models/ch_PP-OCRv4_rec_infer.onnx"),
-    "rec_ja": _pick("models/ocr/japan_rec.onnx"),
-    "dict_ja": _pick("models/ocr/japan_dict.txt"),
-    "yaml_ch": _pick("models/ocr/config_ch.yaml"),
-    "yaml_ja": _pick("models/ocr/config_ja.yaml"),
+    "det": _pick(".model/ocr/ch_PP-OCRv4_det_infer.onnx",
+                 "rapidocr_onnxruntime/.model/ch_PP-OCRv4_det_infer.onnx"),
+    "rec_ch": _pick(".model/ocr/ch_PP-OCRv4_rec_infer.onnx",
+                    "rapidocr_onnxruntime/.model/ch_PP-OCRv4_rec_infer.onnx"),
+    "rec_ja": _pick(".model/ocr/japan_rec.onnx"),
+    "dict_ja": _pick(".model/ocr/japan_dict.txt"),
+    "yaml_ch": _pick(".model/ocr/config_ch.yaml"),
+    "yaml_ja": _pick(".model/ocr/config_ja.yaml"),
 }
 
 # 上一代调好的两份 yaml 的内联副本（yaml 丢了也还能跑；数值与文件一致）

@@ -67,17 +67,6 @@ def table(rows, title):
             continue
         print("%-9s %3d %8.1f %8.1f %8.1f %8.1f %8.1f" %
               (NAMES.get(k, k), st["n"], st["avg"], st["p50"], st["p90"], st["max"], st["min"]))
-    # 等满阀值的段：asr 时间落在 a_cloud_wait 上（±40 ms）＝ 云端没赶上，白等到点
-    try:
-        cfg = (get("/api/state").get("cfg") or {})
-        valve = float(cfg.get("a_cloud_wait", 0) or 0) * 1000.0
-    except Exception:
-        valve = 0.0
-    if valve > 0:
-        hit = [s for s in rows if s.get("asr_ms") and abs(float(s["asr_ms"]) - valve) <= 40]
-        if hit:
-            print("白等云端 %d/%d 段（asr 卡在 %.0f ms 的预算阀上，云端没回来就走本地）"
-                  % (len(hit), len(rows), valve))
     # 引擎分布：直接影响平均值的解释力
     eng = {}
     for s in rows:
@@ -118,10 +107,10 @@ def one(verbose=True, nseg=0, csv=None):
     m = get("/api/metrics")
     if verbose:
         cfg = d.get("cfg") or {}
-        print("时刻 %s  |  阀值 end_silence=%.2fs  a_cloud_wait=%.2fs  chatbox_budget=%.1fs  "
+        print("时刻 %s  |  阀值 end_silence=%.2fs  chatbox_budget=%.1fs  "
               "引擎 A=%s B=%s" %
               (time.strftime("%H:%M:%S"), float(cfg.get("end_silence", 0) or 0),
-               float(cfg.get("a_cloud_wait", 0) or 0), float(cfg.get("chatbox_budget", 0) or 0),
+               float(cfg.get("chatbox_budget", 0) or 0),
                (d.get("asr") or {}).get("a", "?"), (d.get("asr") or {}).get("b", "?")))
         for ch in ("A", "B", "C"):
             table([s for s in rows if s.get("chain") == ch], ch + " 链")

@@ -52,6 +52,10 @@
   --chart-3: oklch(0.398 0.07 227.392);
   --chart-4: oklch(0.828 0.189 84.429);
   --chart-5: oklch(0.769 0.188 70.08);
+  /* 声波图统一语义色：所有电平条共用同一套颜色，跟随当前主题的灰阶。 */
+  --meter-from: var(--theme-700);
+  --meter-via: var(--theme-500);
+  --meter-to: var(--theme-300);
   /* 侧栏面积大，用 400 级让 Stone/Mist/Olive 的冷暖差真正看得出来；
      选中项再用 500 级配白色文字，切换主题时反馈最明显。 */
   --sidebar: var(--theme-400);
@@ -92,6 +96,9 @@
   --chart-3: oklch(0.769 0.188 70.08);
   --chart-4: oklch(0.627 0.265 303.9);
   --chart-5: oklch(0.645 0.246 16.439);
+  --meter-from: var(--theme-100);
+  --meter-via: var(--theme-300);
+  --meter-to: var(--theme-500);
   --sidebar: var(--theme-900);
   --sidebar-foreground: oklch(1 0 0);
   --sidebar-primary: var(--theme-100);
@@ -254,6 +261,10 @@
 html[data-theme="image"],
 html[data-theme="video"] {
   background: #09090b;
+  /* 图片/视频主题的强调色由前端从背景画面采样，采样失败时回退到主题灰阶。 */
+  --meter-from: color-mix(in oklab, var(--theme-media-accent, var(--theme-500)) 70%, black);
+  --meter-via: var(--theme-media-accent, var(--theme-500));
+  --meter-to: color-mix(in oklab, var(--theme-media-accent, var(--theme-500)) 45%, white);
 }
 
 html[data-theme="image"] body,

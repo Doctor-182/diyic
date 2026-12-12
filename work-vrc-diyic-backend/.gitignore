@@ -3,6 +3,9 @@
 .data/
 .log/
 
+# 用户自己下载的模型（不再随仓库分发，也不走 Git LFS）
+.model/
+
 # 运行时产物
 out/
 dist/
@@ -23,7 +26,7 @@ __pycache__/
 *.egg-info/
 _probe/
 
-# 本地模型权重（>1 GB，单独分发），GGUF（qwen17 / qwen06 / fun）由 tools/fetch_asr_models.py 下，不进仓库
+# 本地模型权重（>1 GB，单独分发），GGUF（qwen17 / qwen06 / fun）由用户手动下载，不进仓库
 **/*.bin
 **/*.gguf
 **/.cache/

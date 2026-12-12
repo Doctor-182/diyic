@@ -214,7 +214,7 @@ export function Workspace() {
       case "ocr":
         return <OcrView />;
       case "settings":
-        return <SettingsView onNavigate={navigate} />;
+        return <SettingsView />;
       case "theme":
         return <ThemeView />;
       case "api":

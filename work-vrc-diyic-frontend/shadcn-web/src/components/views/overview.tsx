@@ -1,7 +1,7 @@
 "use client";
 
 // 这个文件是数据概览页，用一张仪表盘回答“现在能不能用、三条链是否在跑、延迟怎么样”。
-import { CircleHelp, Radio } from "lucide-react";
+import { BookOpen, CircleHelp, ExternalLink, Radio, RefreshCw, Server } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
 import {
@@ -11,6 +11,7 @@ import {
   StatusPill,
 } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
+import { openApiDoc } from "@/lib/api";
 import {
   formatNumber,
   formatRelative,
@@ -166,7 +167,7 @@ export function OverviewView({
 }: {
   onNavigate: (page: string) => void;
 }) {
-  const { state, metrics, connected, lastSync, updateChains, notify } = useBackend();
+  const { state, metrics, connected, lastSync, updateChains, notify, refresh } = useBackend();
   const cfg = state?.cfg || {};
   const levels = useLevels();
   const activeChains = [cfg.out_on, cfg.in_on, cfg.ocr_on].filter(Boolean).length;
@@ -217,11 +218,6 @@ export function OverviewView({
         <Panel
           title="三链状态"
           description={lastSync ? `最近同步 ${formatRelative(lastSync)}` : "首次同步中"}
-          action={
-            <StatusPill tone={connected ? "success" : "danger"} pulse={!connected}>
-              {connected ? "后端已连接" : "等待后端"}
-            </StatusPill>
-          }
           contentClassName="space-y-4"
         >
           <p className="max-w-xl text-sm leading-6 text-muted-foreground">
@@ -232,9 +228,9 @@ export function OverviewView({
           </p>
           <div className="grid gap-4 sm:grid-cols-3">
             {[
-              { id: "A" as const, on: !!cfg.out_on, desc: "中文语音 → 多语语音" },
-              { id: "B" as const, on: !!cfg.in_on, desc: "多语语音 → 中文字幕" },
-              { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕文字 → 识别翻译" },
+              { id: "A" as const, on: !!cfg.out_on, desc: "母语语音 → 多语语音（自己说话）" },
+              { id: "B" as const, on: !!cfg.in_on, desc: "多语语音 → 母语字幕（他人说话）" },
+              { id: "C" as const, on: !!cfg.ocr_on, desc: "屏幕文字 → 识别翻译（屏幕内容）" },
             ].map((chain) => (
               <div key={chain.id} className="rounded-xl border bg-muted/40 p-3">
                 <div className="flex items-center justify-between gap-2">
@@ -320,6 +316,44 @@ export function OverviewView({
           loopHistory={levels.loopHistory}
           loopActive={Boolean(cfg.in_on)}
         />
+      </Panel>
+
+      <Panel title="运行信息" description="后端地址、版本和运行时长；排查问题时先看这里">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-lg border px-3 py-2">
+            <p className="text-xs text-muted-foreground">后端地址</p>
+            <p className="mt-1 font-mono text-sm">127.0.0.1:8899</p>
+          </div>
+          <div className="rounded-lg border px-3 py-2">
+            <p className="text-xs text-muted-foreground">版本</p>
+            <p className="mt-1 font-mono text-sm">{state?.ver || "—"}</p>
+          </div>
+          <div className="rounded-lg border px-3 py-2">
+            <p className="text-xs text-muted-foreground">已运行</p>
+            <p className="mt-1 text-sm tabular-nums">
+              {state?.uptime_s ? `${Math.floor(state.uptime_s / 60)} 分钟` : "—"}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" onClick={() => void refresh()}>
+            <RefreshCw />
+            刷新
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.open(openApiDoc(), "_blank", "noopener,noreferrer")}
+          >
+            <BookOpen />
+            接口文档
+            <ExternalLink />
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => onNavigate("api")}>
+            <Server />
+            前往接口调试
+          </Button>
+        </div>
       </Panel>
 
     </div>

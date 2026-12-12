@@ -14,13 +14,17 @@ export const LANG_OPTIONS = ["zh", "ja", "en", "ko"];
 export const ASR_ENGINE_LABELS: Record<string, string> = {
   local: "本地识别",
   cloud: "云端识别",
-  hybrid: "本地优先 + 云端兜底",
+  qwen17: "本地通义千问 1.7B",
+  qwen06: "本地通义千问 0.6B",
+  fun: "本地通义语音轻量版",
 };
 
 export const ASR_ENGINE_OPTIONS = [
-  { value: "hybrid", label: "本地优先，失败时走云端" },
   { value: "local", label: "只用本地模型" },
   { value: "cloud", label: "只用云端识别" },
+  { value: "qwen17", label: "本地通义千问 1.7B" },
+  { value: "qwen06", label: "本地通义千问 0.6B" },
+  { value: "fun", label: "本地通义语音轻量版" },
 ];
 
 export const STATE_LABELS: Record<string, string> = {

@@ -233,7 +233,7 @@ print("[8] cfg 白名单")
 base = dict(cfgmod.DEFAULTS)
 base.update({"asr_engine_a": "qwen17", "asr_engine_b": "fun",
              "asr_gguf_backend": "vulkan", "asr_gguf_hint": "off",
-             "asr_gguf_dir": "D:\\models"})
+             "asr_gguf_dir": "D:\\.model"})
 cl = cfgmod.clamp_cfg(base)
 chk("A=qwen17 保留", cl.get("asr_engine_a") == "qwen17", str(cl.get("asr_engine_a")))
 chk("B=fun 保留", cl.get("asr_engine_b") == "fun", str(cl.get("asr_engine_b")))

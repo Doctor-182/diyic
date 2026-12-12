@@ -52,18 +52,11 @@ def find_cut(text: str, done: int, min_chars: int) -> int:
 
 
 _CJK_SP = re.compile(r"(?<=[\u4e00-\u9fff\u3040-\u30ff])\s+(?=[\u4e00-\u9fff\u3040-\u30ff])")
-_MIX = re.compile(r"[A-Za-z]")
 
 
 def _norm(s: str) -> str:
     """统一清理：本地 ASR 会在汉字中间插空格（「这个 酒馆」），不折掉 MT 会翻歪。"""
     return _CJK_SP.sub("", (s or "").strip())
-
-
-def _suspect(s: str) -> bool:
-    """识别结果里中英混排 = 多半是把词听错了（实测「测试」→「测a 恋」），
-    这种句子直接送去翻译只会把错误放大，值得多等一次云端。"""
-    return bool(s) and bool(_MIX.search(s)) and bool(re.search(r"[\u4e00-\u9fff]", s))
 
 
 def common_prefix(a: str, b: str) -> int:
@@ -377,9 +370,9 @@ class StreamChain:
         没设就回落全局 asr_engine。引擎是即时读的，控制台改完下一段就生效，不用重启。"""
         key = "asr_engine_a" if self.src_key == "mic" else "asr_engine_b"
         v = str(self.cfg.get(key) or "")
-        if v in ("hybrid", "local", "cloud", "qwen17", "qwen06", "fun"):
+        if v in ("local", "cloud", "qwen17", "qwen06", "fun"):
             return v
-        return str(self.cfg.get("asr_engine", "hybrid"))
+        return str(self.cfg.get("asr_engine", "cloud"))
 
     def _ensure_seg(self, st):
         if st["bus"] is None:
@@ -480,25 +473,18 @@ class StreamChain:
         text = ""
         engine = ""
         ms = 0.0
-        # 1) 用这条链自己选的引擎把整段定下来（local/hybrid=本地快路，cloud=直接等云端）
+        # 1) 用这条链自己选的引擎把整段定下来（local=本地快路，cloud=直接等云端）
         e = self.engine()
-        _cf = (self.src_key == "mic" and e == "hybrid"
-               and bool(self.cfg.get("a_cloud_first", False))
-               and float(self.cfg.get("a_cloud_wait", 1.0)) > 0)
-        if _cf:
-            # 云端优先（A 卡 AQL）：本地照跑，永远有结果；云端在预算内回来就用云端的字
-            text, engine, ms = self._asr_first(audio, lang, float(self.cfg.get("a_cloud_wait", 1.0)))
-        else:
-            t = time.time()
-            text, engine, _ = self.asr.transcribe_fast(audio, lang, e=e)
-            ms = (time.time() - t) * 1000.0
+        t = time.time()
+        text, engine, _ = self.asr.transcribe_fast(audio, lang, e=e)
+        ms = (time.time() - t) * 1000.0
         # 2) 收尾句：整句重译，只把「还没说出口的尾巴」补进队列
         #    碎片单翻最容易翻错（原文 4 个字，模型只能靠猜），收尾时用整句的质量换那半秒
         full = _norm(text)
         # 云端整段没出字（线上实测 ali HTTP 400: {}，一次能连丢十几段）：先用本地兜一次。
         # 以前这里直接往下走，段落最后变成 src/dst 全空的 done，用户看不到任何原因；
         # 现在能救的救回来，救不回来就明确记成 drop + 原因（见下面的空段闸）。
-        if not full and engine == "cloud" and not _cf:
+        if not full and engine == "cloud":
             try:
                 lt, _le, lms = self.asr.transcribe_fast(audio, lang, e="local")
             except Exception:                    # noqa: BLE001
@@ -510,15 +496,6 @@ class StreamChain:
                 full, engine, ms = lt, "local(兜底)", ms + float(lms or 0.0)
             else:
                 self.log(f"{self.name} 云端没出字（{ms:.0f} ms），本地也没字", "warn", self.name)
-        # 本地把词听串了（中英混排的乱码）时，宁可多花一次云端的钱换正确性：
-        # 这种文本送进 MT 只会把错误放大成半中半日的译文。
-        if full and not _cf and e == "hybrid" and _suspect(full) \
-                and self.cfg.get("cloud_wait", 2.4) > 0:
-            ct = self._cloud_now(audio, lang, float(self.cfg.get("cloud_wait", 2.4)))
-            if ct and util.similarity(ct, full) < 0.94:
-                self.log(f"{self.name} 本地听串（'{full[:16]}'）→ 云端 '{ct[:16]}'",
-                         "info", self.name)
-                full, engine = ct, "cloud"
         st["src_final"] = full            # chatbox 那条通路要拿它和云端文本比
         if self._stale(st):
             return
@@ -813,43 +790,6 @@ class StreamChain:
         r = box.get("r") or {}
         return _norm(r.get("text") or "")
 
-    def _asr_first(self, audio, lang, wait=1.0):
-        """云端优先（A 链可开）：本地和云端同时跑，云端在 wait 秒内回来就用云端的字。
-
-        返回 (text, engine, ms)。本地那条永远不被云端拖住：先起云端线程，主线程里
-        立刻跑本地（实测 80–350 ms），剩下的时间才等云端。云端没回来、或者回来了
-        但明显串语种（中文被听成日语），一律用本地结果。
-        """
-        box = {}
-
-        def job():
-            try:
-                box["r"] = self.asr.transcribe_cloud(audio, lang)
-            except Exception as exc:                  # noqa: BLE001
-                box["e"] = exc
-
-        th = threading.Thread(target=job, name=f"cloudeq-{self.name}", daemon=True)
-        th.start()
-        t0 = time.time()
-        text, _eng, _ = self.asr.transcribe_fast(audio, lang, e="local")
-        ltext = _norm(text)
-        left = max(0.0, float(wait) - (time.time() - t0))
-        if left > 0:
-            th.join(left)
-        ct = _norm((box.get("r") or {}).get("text") or "")
-        ms = (time.time() - t0) * 1000.0
-        if not ct:
-            return ltext, "local", ms
-        # A 链我说的是中文：整串假名只能是云端听错了（实测偶发把中文听成日语）
-        if kana_ratio(ct) > 0.2 and kana_ratio(ltext) < 0.05 \
-                and util.char_count(ltext) >= 3:
-            self.log(f"{self.name} 云端听成日语（'{ct[:14]}'），本地是中文 → 用本地", "info", self.name)
-            return ltext, "local", ms
-        if ltext and util.similarity(ct, ltext) < 0.999:
-            self.log(f"{self.name} 云端优先：本地 '{ltext[:14]}' → 云端 '{ct[:14]}'"
-                     f"（{ms:.0f} ms）", "info", self.name)
-        return ct, "cloud", ms
-
     def _chatbox_async(self, bseg, st, audio, lang, src_text):
         """段定稿就把这句排进 chatbox 队列 —— 不等 TTS 播完，也不抢时间。
 
@@ -895,7 +835,7 @@ class StreamChain:
 
         B 链选了 GGUF 档（qwen17 / qwen06 / fun）→ 用那个模型重听这一句。
         它就是用户认定最好的那一档，再花钱问云端只会更慢更差。
-        B 链是 hybrid / cloud → 走云端重听（本地那遍本来就是应急的）。
+        B 链是 cloud → 走云端重听；本地档不重听，直接沿用本句已有译文。
         其它（纯本地）→ 不重听，直接用这一句已有的译文。
 
         返回 (文本, 来源)；拿不到文本时文本为空。
@@ -908,7 +848,7 @@ class StreamChain:
                 self.log(f"{self.name} chatbox 用 {eid} 重听失败：{exc!r}", "warn", self.name)
                 return "", eid
             return _norm(txt or ""), eid
-        if eid in ("hybrid", "cloud"):
+        if eid == "cloud":
             try:
                 return _norm(self._cloud_now(audio, lang, left) or ""), "cloud"
             except Exception as exc:                  # noqa: BLE001
@@ -923,10 +863,10 @@ class StreamChain:
             return
         budget = max(0.5, float(self.cfg.get("chatbox_budget", 5.0)))
         # 聊天框的原文继承 B 链的引擎（含 GGUF 三档）：用户选 B 链用的就是他认为最好的那个，
-        # 聊天框没理由另开一套。B 链是 hybrid/cloud 时才花云端那笔钱。
-        eng_b = str(self.cfg.get("asr_engine_b") or "hybrid")
+        # 聊天框没理由另开一套。B 链是 cloud 时才花云端那笔钱。
+        eng_b = str(self.cfg.get("asr_engine_b") or "cloud")
         want_cloud = bool(self.cfg.get("chatbox_cloud", True)) \
-            and (eng_b in ("hybrid", "cloud") or eng_b in asr_gguf.ENGINES)
+            and (eng_b == "cloud" or eng_b in asr_gguf.ENGINES)
         src_local = item["src"]
         dst_lang = st.get("dst_lang")
         out = ""

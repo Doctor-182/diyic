@@ -29,7 +29,7 @@ import time
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-DEFAULT_DIR = os.path.join(ROOT, "models", "anime-whisper-ct2-int8")
+DEFAULT_DIR = os.path.join(ROOT, ".model", "anime-whisper-ct2-int8")
 
 
 def free_vram_mb() -> int:

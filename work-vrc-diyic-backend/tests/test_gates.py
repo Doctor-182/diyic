@@ -11,7 +11,7 @@ r"""总闸真值表（离线，不碰麦克风、不花钱）：验证「关了�
   4. 翻译总闸关着 → 只出原文，不调 MT、不排 TTS；
   5. cancel_all → 输入队列/当前段/待播队列全清，并留下 drop 原因。
 
-用法：call scripts\_env.bat 后跑  %PY% -m tests.test_gates
+用法：在 work-vrc-diyic-backend 下激活 .venv 后跑  python -m tests.test_gates
 """
 import queue
 import sys

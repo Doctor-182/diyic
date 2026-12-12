@@ -184,14 +184,12 @@ export function LevelMeter({
   threshold,
   active = true,
   history,
-  accent = "emerald",
 }: {
   label: string;
   db: number;
   threshold?: number;
   active?: boolean;
   history?: number[];
-  accent?: "emerald" | "violet";
 }) {
   const value = Math.max(-60, Math.min(0, cnNumber(db)));
   const percent = ((value + 60) / 60) * 100;
@@ -201,23 +199,8 @@ export function LevelMeter({
     ? history.slice(-48)
     : [...Array.from({ length: 47 }, () => -60), value];
   const peak = Math.max(...points);
-  const hot = value > -6;
-  const palette = {
-    emerald: {
-      bar: "from-emerald-600 via-emerald-400 to-cyan-300",
-      glow: "bg-emerald-400/20",
-      dot: "bg-emerald-500",
-      ring: "bg-emerald-400/35",
-      rail: "from-emerald-500 via-teal-400 to-cyan-300",
-    },
-    violet: {
-      bar: "from-violet-600 via-fuchsia-400 to-cyan-300",
-      glow: "bg-violet-400/20",
-      dot: "bg-violet-500",
-      ring: "bg-violet-400/35",
-      rail: "from-violet-500 via-fuchsia-400 to-cyan-300",
-    },
-  }[accent];
+  const barGradient = "linear-gradient(to top, var(--meter-from), var(--meter-via), var(--meter-to))";
+  const railGradient = "linear-gradient(to right, var(--meter-from), var(--meter-via), var(--meter-to))";
   const status = !active ? "已关闭" : value <= -55 ? "静音" : "实时";
   return (
     <div
@@ -231,25 +214,33 @@ export function LevelMeter({
       <div
         className={cn(
           "pointer-events-none absolute -right-12 -top-16 size-44 rounded-full blur-3xl transition-opacity duration-500",
-          palette.glow,
-          active ? "opacity-100" : "opacity-0",
         )}
+        style={{ backgroundColor: "var(--meter-via)", opacity: active ? 0.2 : 0 }}
       />
       <div className="relative flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="relative flex size-2.5">
               {active && value > -55 ? (
-                <span className={cn("absolute inline-flex size-full animate-ping rounded-full", palette.ring)} />
+                <span
+                  className="absolute inline-flex size-full animate-ping rounded-full"
+                  style={{ backgroundColor: "var(--meter-via)", opacity: 0.35 }}
+                />
               ) : null}
-              <span className={cn("relative inline-flex size-2.5 rounded-full", active ? palette.dot : "bg-muted-foreground/40")} />
+              <span
+                className={cn(
+                  "relative inline-flex size-2.5 rounded-full",
+                  !active && "bg-muted-foreground/40",
+                )}
+                style={active ? { backgroundColor: "var(--meter-via)" } : undefined}
+              />
             </span>
             <span className="truncate text-sm font-medium">{label}</span>
           </div>
           <p className="mt-1 text-[11px] text-muted-foreground">{status}</p>
         </div>
         <div className="shrink-0 text-right">
-          <span className={cn("text-2xl font-semibold leading-none tracking-tight tabular-nums", hot && "text-amber-500 dark:text-amber-400")}>
+          <span className="text-2xl font-semibold leading-none tracking-tight tabular-nums">
             {Math.round(value)}
           </span>
           <span className="ml-1 text-[11px] text-muted-foreground">dB</span>
@@ -267,10 +258,14 @@ export function LevelMeter({
               <span
                 key={index}
                 className={cn(
-                  "min-w-[1px] flex-1 rounded-full bg-gradient-to-t transition-[height,opacity] duration-150 ease-out",
-                  active ? (hot ? "from-amber-500 via-orange-400 to-yellow-300" : palette.bar) : "from-muted-foreground/40 to-muted-foreground/15",
+                  "min-w-[1px] flex-1 rounded-full transition-[height,opacity] duration-150 ease-out",
+                  !active && "bg-gradient-to-t from-muted-foreground/40 to-muted-foreground/15",
                 )}
-                style={{ height: `${bar}%`, opacity }}
+                style={{
+                  height: `${bar}%`,
+                  opacity,
+                  backgroundImage: active ? barGradient : undefined,
+                }}
               />
             );
           })}
@@ -286,10 +281,13 @@ export function LevelMeter({
       <div className="relative mt-3 h-1.5 overflow-hidden rounded-full bg-muted">
         <span
           className={cn(
-            "absolute inset-y-0 left-0 rounded-full bg-gradient-to-r transition-[width] duration-500",
-            active ? palette.rail : "from-muted-foreground/30 to-muted-foreground/20",
+            "absolute inset-y-0 left-0 rounded-full transition-[width] duration-500",
+            !active && "bg-gradient-to-r from-muted-foreground/30 to-muted-foreground/20",
           )}
-          style={{ width: `${Math.max(2, percent)}%` }}
+          style={{
+            width: `${Math.max(2, percent)}%`,
+            backgroundImage: active ? railGradient : undefined,
+          }}
         />
         {thresholdPercent !== null ? (
           <span className="absolute inset-y-0 w-px bg-foreground/50" style={{ left: `${thresholdPercent}%` }} />

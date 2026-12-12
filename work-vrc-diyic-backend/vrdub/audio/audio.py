@@ -202,6 +202,42 @@ def resolve(kind: str, idx: int):
     raise RuntimeError(f"找不到任何 {kind} 设备")
 
 
+def default_out() -> int | None:
+    """Windows 默认播放设备索引；取不到就返回 None（不猜，避免把声音送错设备）。"""
+    try:
+        p = pa_inst()
+        fn = getattr(p, "get_default_wasapi_device", None)
+        if fn is None:
+            return None
+        d = fn(in_out="out")
+        return int(d["index"]) if d else None
+    except Exception:                              # noqa: BLE001
+        return None
+
+
+def default_loopback() -> int | None:
+    """默认播放设备对应的 WASAPI 回环输入；没有回环时返回 None。"""
+    try:
+        p = pa_inst()
+        fn = getattr(p, "get_default_wasapi_loopback", None)
+        if fn is not None:
+            d = fn()
+            if d:
+                return int(d["index"])
+    except Exception:                              # noqa: BLE001
+        pass
+    target = default_out()
+    if target is None:
+        return None
+    name = name_of("out", target).replace(" [Loopback]", "").strip().lower()
+    if not name:
+        return None
+    for d in list_devices().get("loop") or []:
+        if str(d["name"]).replace(" [Loopback]", "").strip().lower() == name:
+            return int(d["i"])
+    return None
+
+
 class Ring:
     """定长单声道 float32 环形缓冲。满则丢最旧（延迟不会无限涨）。"""
 
@@ -687,11 +723,12 @@ class Through:
     """
 
     def __init__(self, in_idx: int, out_idx: int, gain: float = 1.0, log=util.log,
-                 blocksize: int = 480, duck_fn=None):
+                 blocksize: int = 480, duck_fn=None, label: str = "直通"):
         self.in_idx = int(in_idx)
         self.out_idx = int(out_idx)
         self.gain = float(gain)
         self.duck_fn = duck_fn
+        self.label = label
         self.log = log
         self.blocksize = blocksize
         self.run = False
@@ -722,8 +759,9 @@ class Through:
         self.run = True
         self._th = threading.Thread(target=self._loop, name="through", daemon=True)
         self._th.start()
-        self.log(f"直通开 #{self.in_idx} {str(di['name'])[:28]} → #{self.out_idx} "
-                 f"{str(do['name'])[:24]}（VRChat 的声音原样回耳机）", "info", "audio")
+        hint = "（VRChat 的声音原样回耳机）" if self.label == "直通" else "（电脑声音送进监听设备）"
+        self.log(f"{self.label}开 #{self.in_idx} {str(di['name'])[:28]} → #{self.out_idx} "
+                 f"{str(do['name'])[:24]}{hint}", "info", "audio")
 
     def _loop(self):
         n = self.blocksize
@@ -734,7 +772,7 @@ class Through:
             except Exception as e:                     # noqa: BLE001
                 self._errs += 1
                 if self._errs <= 3:
-                    self.log(f"直通读失败：{e!r}", "warn", "audio")
+                    self.log(f"{self.label}读失败：{e!r}", "warn", "audio")
                 time.sleep(0.05)
                 continue
             try:
@@ -755,7 +793,7 @@ class Through:
             except Exception as e:                     # noqa: BLE001
                 self._errs += 1
                 if self._errs <= 3:
-                    self.log(f"直通写失败：{e!r}", "warn", "audio")
+                    self.log(f"{self.label}写失败：{e!r}", "warn", "audio")
 
     def stop(self):
         self.run = False

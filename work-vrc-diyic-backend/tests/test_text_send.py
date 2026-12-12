@@ -150,6 +150,17 @@ def main():
     ok(r["ok"] is False and "合成失败" in r["err"], "合成失败报出来")
     ok(r["sent"] is True, "合成失败不影响发文字框")
 
+    print("[7] 快捷发声音色：专用优先，未设置才跟随全局")
+    a = build(cfg={"voice": "v-global", "quick_voice": "v-quick"})
+    a.api_text_send({"text": "你好", "lang": "ja", "tts": True, "chatbox": False})
+    ok(a.synth.calls[-1]["voice"] == "v-quick", "专用快捷音色优先于全局音色")
+    a.api_text_send({"text": "你好", "lang": "ja", "tts": True,
+                     "chatbox": False, "voice": "v-body"})
+    ok(a.synth.calls[-1]["voice"] == "v-body", "显式传入的音色优先于专用快捷音色")
+    a = build(cfg={"voice": "v-global"})
+    a.api_text_send({"text": "你好", "lang": "ja", "tts": True, "chatbox": False})
+    ok(a.synth.calls[-1]["voice"] == "v-global", "未设置专用音色时跟随全局音色")
+
     print()
     if BAD:
         print("RESULT: %d FAIL" % len(BAD))

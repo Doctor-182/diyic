@@ -4,8 +4,8 @@
 为什么要两套：
   云端 p50 ≈ 0.7-1.3 s、p90 ≈ 2-3 s，尾部长，而且抖动跟网络无关（是服务端排队）。
   本地 SenseVoice 在干净近讲上 ≈ 60-120 ms，没有尾部。
-  于是「hybrid」：本地先出结果把链路推起来，云端回来若明显不同再校正（
-  字幕可以改；已经出声的 A 链不追改，只在字幕标注）。
+  两种引擎由用户按链选择：云端准但慢，本地快但弱；不再自动把两者混成一条
+  「混合」路径，避免用户以为选了本地却仍然偷偷走云端。
 """
 from __future__ import annotations
 
@@ -29,16 +29,16 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 
 
 def _models_dir() -> str:
-    r"""模型根：装成 exe 之后是 exe 目录\models，源码跑是项目根\models。
+    r"""模型根：装成 exe 之后是 exe 目录\.model，源码跑是项目根\.model。
 
     为什么不能只用 __file__：冻结后 __file__ 落在 _internal\vrdub\asr\asr.py，
     往上三级是 _internal，而模型是跟 exe 并排放的（方便用户自己换/看体积）。
     """
-    for cand in (os.path.join(_paths.ROOT, "models"),
-                 os.path.join(ROOT, "models")):
+    for cand in (os.path.join(_paths.ROOT, ".model"),
+                 os.path.join(ROOT, ".model")):
         if os.path.isdir(cand):
             return cand
-    return os.path.join(_paths.ROOT, "models")
+    return os.path.join(_paths.ROOT, ".model")
 
 
 SV_DIR = os.path.join(_models_dir(), "sensevoice")
@@ -47,7 +47,7 @@ _LID_KEEP = ("zh", "en", "ja", "ko", "yue")
 _KANA_CH = re.compile(r"[\u3040-\u30ff]")
 ASR_PATH = "/api/v1/services/aigc/multimodal-generation/generation"
 ASR_MODEL = "qwen-audio-3.0-asr-flash"
-
+# 这里可以阅读文档：https://help.aliyun.com/zh/model-studio/token-plan-speech-recognition?spm=a2c4g.11186623.help-menu-2400256.d_0_4_5.29d4e363NZcH6H&scm=20140722.H_1000000055789._.OR_help-T_cn~zh-V_1
 
 def _loud_enough(pcm16, min_sec=0.45, min_peak=1000) -> bool:
     """这段值不值得送去精修：太短或几乎没振幅的直接放过。
@@ -302,7 +302,7 @@ class CloudASR:
     MIN_SEC = 0.22
     MIN_PEAK = 400        # int16 峰值下限（≈ -38 dBFS），低于它不可能有语音
 
-    def transcribe(self, pcm16: np.ndarray, timeout=12.0) -> dict:
+    def transcribe(self, pcm16: np.ndarray, lang: str = "auto", timeout=12.0) -> dict:
         import base64
         pcm16 = as_i16(np.asarray(pcm16).reshape(-1))
         dur = len(pcm16) / 16000.0
@@ -315,12 +315,17 @@ class CloudASR:
             return {"text": "", "ms": 0.0, "words": [], "dur": dur, "raw": {},
                     "skip": "quiet", "peak": peak}
         b64 = base64.b64encode(wav_bytes(pcm16)).decode()
+        params = {"format": "wav", "sample_rate": "16000"}
+        # 选择固定源语言时把 language_hints 一起发给云端；不选 auto 就让模型
+        # 自己判断。云端支持 zh/en/ja/ko，本地 SenseVoice 也使用同一组代码。
+        if lang in ("zh", "en", "ja", "ko"):
+            params["language_hints"] = [lang]
         body = {
             "model": ASR_MODEL,
             "input": {"messages": [{"role": "user", "content": [
                 {"type": "input_audio", "input_audio": {"data": "data:audio/wav;base64," + b64}},
             ]}]},
-            "parameters": {"format": "wav", "sample_rate": "16000"},
+            "parameters": params,
         }
         t0 = time.time()
         try:
@@ -378,7 +383,7 @@ class Transcriber:
         return msg
 
     def engine(self) -> str:
-        return str(self.cfg.get("asr_engine", "hybrid"))
+        return str(self.cfg.get("asr_engine", "cloud"))
 
     # ------------------------------------------------------------ 引擎选档
     def pick_local(self, lang="auto"):
@@ -468,7 +473,7 @@ class Transcriber:
         return ""
 
     def transcribe_fast(self, pcm16, lang="auto", e=None) -> tuple[str, str, float]:
-        """只要最快的结果：(text, engine, ms)。hybrid 时本地优先，失败退云端。
+        """只要最快的结果：(text, engine, ms)。本地档失败不偷偷改走云端，云端档直接等云端。
 
         e 由调用方按链传（A 链 asr_engine_a / B 链 asr_engine_b），不传就用全局 asr_engine。
         """
@@ -476,7 +481,7 @@ class Transcriber:
         t0 = time.time()
         if e in ("sv", "sensevoice"):
             # 显式选「本地 SenseVoice」档：不碰显存、不碰网络，CPU 一条路走到底。
-            # 与 local/hybrid 的区别是**不做选档、不兜云端**——用户选它就是要它，
+            # 与 local 的区别是**不做选档、不兜云端**——用户选它就是要它，
             # 出不来就报空（上层按「整段没识别出字」处理并留 note），别偷偷换模型。
             if not self.local.ready():
                 self.log("选了本地 SenseVoice 但它没载入：%s" % (self.local.note or "权重缺失"),
@@ -531,7 +536,7 @@ class Transcriber:
                 if lt:
                     return lt, "local(兜底)", (time.time() - t0) * 1000.0
             return "", e, ms
-        if e in ("local", "hybrid"):
+        if e == "local":
             # 走哪条本地引擎由注册表按「语种 + 这台机器的条件」决定，不写死。
             eid, _why = self.pick_local(lang)
             txt = ""
@@ -546,14 +551,13 @@ class Transcriber:
                 txt = self.local.transcribe(pcm16, lang)
             if txt and util.char_count(txt) >= 1:
                 return txt, "local", (time.time() - t0) * 1000.0
-            if e == "local":
-                return "", "local", (time.time() - t0) * 1000.0
+            return "", "local", (time.time() - t0) * 1000.0
         t0 = time.time()
-        r = self.cloud.transcribe(pcm16)
+        r = self.cloud.transcribe(pcm16, lang=lang)
         return r["text"], "cloud", r["ms"]
 
     def transcribe_cloud(self, pcm16, lang="auto", timeout=12.0):
-        return self.cloud.transcribe(pcm16, timeout=timeout)
+        return self.cloud.transcribe(pcm16, lang=lang, timeout=timeout)
 
     # ------------------------------------------------------------ 精修（日语）
     def _ja(self):
@@ -601,7 +605,7 @@ class Transcriber:
             return "", "off", 0.0
         if k in ("auto", "cloud"):
             try:
-                r = self.cloud.transcribe(pcm16, timeout=timeout)
+                r = self.cloud.transcribe(pcm16, lang=lang, timeout=timeout)
             except Exception as e:                    # noqa: BLE001
                 r = {"text": "", "ms": 0.0, "err": repr(e)}
             if r.get("text"):

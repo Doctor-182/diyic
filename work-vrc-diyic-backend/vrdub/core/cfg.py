@@ -54,6 +54,7 @@ DEFAULTS = {
     "card": "natural",         # 保真优先；要角色感再切 teto
     "persona_custom": "",      # 自定义人设（只影响口吻；A 链专属，B/C 链不用）
     "voice": VOICE_T3,
+    "quick_voice": "",          # 快捷发声专用音色；空 = 跟随全局 voice
     # 克隆出来的音色：voice_id → 名字/模型/时间，存在 settings 里（云端才是真身，这里只是索引）
     "voices_custom": [],
     # 音色复刻：样本走哪个模型训练、走哪个端点（套餐端点不一定开放复刻，auto = 先套餐再按量）
@@ -64,7 +65,7 @@ DEFAULTS = {
     #                     不花钱、不外传语音、断网也能用；适合打一句/预合成，A 链实时仍建议云端）
     "tts_engine": "cloud",
     "tts_local_exe": "",        # 空 = 项目内 tools/llama-tts/llama-tts.exe / PATH
-    "tts_local_model": "",      # 空 = models/tts/<任意目录>/ 里挑 backbone.gguf
+    "tts_local_model": "",      # 空 = .model/tts/<任意目录>/ 里挑 backbone.gguf
     "tts_local_mmproj": "",     # 空 = 同目录里挑 mmproj*.gguf（vocoder）
     "tts_local_ref": "",        # 空 = 用户目录 config/voice/ref.wav（set_ref 会写这里）
     "tts_local_reftext": "",    # 参考样本说了什么（不配对，克隆会跑偏）
@@ -86,6 +87,8 @@ DEFAULTS = {
     #               poll   = 老行为，常驻轮询（0.35 s/帧）
     "ocr_mode": "hotkey",
     "ocr_src": "auto",           # auto/ja/en/zh/ko/ru/other —— 非中日英走视觉抄字
+    "ocr_dst": "zh",             # C 链译文目标：zh/ja/en/ko；识别仍由 ocr_src=auto 逐行判断
+    "ocr_engine": "local",       # 目前只有 Local-OCR；保留键位，后续换 OCR 方案不改配置结构
     "ocr_vl": True,              # 允许用多模态模型抄字（韩/俄/泰…本地词表里没有）
     "ocr_vl_fallback": True,     # 本地一行没认出来时自动补一次视觉抄字
     "ocr_vl_model": "",          # 空 = 用 mt_model（qwen3.6-flash 本身支持图片）          # C 链源语言：auto/ja/en/ko/zh（auto = 按 OCR 结果逐行判断）
@@ -103,6 +106,8 @@ DEFAULTS = {
     "mon_dev": 18,              # 测听/自听设备（耳机）
     "mon_on": True,             # 监听：合成音同时放一份到耳机，自己听得见
     "mon_gain": 1.0,            # 监听音量倍率
+    "mon_sys": True,            # 监听设备也放出电脑里除 VRChat 以外的声音，方便检查耳机
+    "mon_sys_gain": 0.8,        # 电脑声音送进监听设备的音量倍率
     "pass_on": True,            # VRChat 专线直通：VRChat 的声音原样放回耳机（否则改走虚拟线后自己听不见）
     "pass_gain": 1.0,
     "pass_duck": 0.35,          # 自己 TTS 出声时把对方压低到 35%，避免两句搅在一起
@@ -134,19 +139,16 @@ DEFAULTS = {
     "rate_max": 1.12,
     "speed": 1.0,               # 主观语速（0.6–1.6），乘在自适应语速之上
     # 引擎
-    "asr_engine": "hybrid",     # cloud | local | hybrid（全局兜底，两条链没单独设时用它）
+    "asr_engine": "cloud",      # cloud | local | sv | qwen17 | qwen06 | fun（全局兜底）
     # 两条链分开选识别引擎（控制台里各有一条下拉）：
-    #   A＝我说的话 → 对方语种：本地优先，延迟第一（本地 60-150 ms，云端校正只改字幕）
-    #   B＝VRChat 里对方说唱 → 中文：默认云端，准度第一（本地日语对唱歌/远场/多人很弱）
-    "asr_engine_a": "hybrid",
-    # B 链（对方说话 → 中文字幕）也用 hybrid：本地 SenseVoice 143–351 ms，
-    # 实测 5 条日语素材与云端文本相似度 1.00，而云端同批 0.34–13.2 s（抖动极大）。
-    # 云端仍会在 _refine_async 里后台校正字幕，所以准确率不降、延迟稳。
-    "asr_engine_b": "hybrid",
-    # GGUF 档（transcribe.cpp）：qwen17 / qwen06 / fun —— 这三个和 hybrid/local/cloud 平级，
+    #   A＝我说的话 → 对方语种；B＝VRChat 里对方说唱 → 中文
+    # 两条链都默认云端，追求识别准度；需要低延迟时可在控制台改成 local/sv/GGUF。
+    "asr_engine_a": "cloud",
+    "asr_engine_b": "cloud",
+    # GGUF 档（transcribe.cpp）：qwen17 / qwen06 / fun —— 这三个和 local/cloud 平级，
     # 直接写在 asr_engine_a / asr_engine_b 里就能用。换档时旧模型会被显式卸载，
     # 同一时刻只驻留一个（三引擎并存实测出现 12–20 s 离群延迟）。
-    "asr_gguf_dir": "",          # 空 = <程序目录>\models\asr
+    "asr_gguf_dir": "",          # 空 = <程序目录>\.model\asr
     "asr_gguf_backend": "cuda",  # cuda | vulkan | cpu（小模型上 vulkan 反而更快）
     "asr_gguf_hint": "auto",     # 是否把语种提示传给模型（auto 传 / off 只让它自己判）
     "asr_gguf_lid": "zh",        # 语种探测：off 不探 / zh 只在明确判出中文时切（推荐）/ any 连 en、ko 也切
@@ -162,7 +164,7 @@ DEFAULTS = {
     # 换到朋友那台机器上不需要改代码：注册表自己会算出该跑哪一个。
     "asr_local_engine": "",
     "asr_engine_map": {},
-    # 本地 SenseVoice 权重目录（空 = models/sensevoice）。指向别的目录就能换成
+    # 本地 SenseVoice 权重目录（空 = .model/sensevoice）。指向别的目录就能换成
     # 衍生微调版（如社区日语/BGM 微调版），必须含 model.int8.onnx + tokens.txt。
     "sv_dir": "",
     # 把每条定稿音频连同识别文本落盘（out/corpus/日期/），用来在自己的真实语音上 A/B 引擎。
@@ -179,11 +181,6 @@ DEFAULTS = {
     "asr_race": False,
     "presynth": True,
     "dbg_timing": False,        # 打开后每次气口/排队都打时间戳（调延迟用）
-    "cloud_wait": 2.4,          # 本地听串（中英混排乱码）时同步等云端的秒数，0=不等
-    # A 链云端优先：本地和云端同时跑，云端在 a_cloud_wait 秒内回来就用云端的字（更准），
-    # 超过就直接用本地结果往下走（不为了更准牺牲延迟）。0 = 关掉（等价 a_cloud_first=0）。
-    "a_cloud_first": False,
-    "a_cloud_wait": 1.0,        # 用户定的 1000 ms，后续按实测标定
     "refine": True,             # 定稿精修（后台跑，不算延迟）
     # 精修引擎：auto＝云端优先（准），云端挂了/没网才用本地 anime-whisper（GPU 0.35 s）；
     #           cloud＝只用云端；whisper＝只用本地显卡；off＝不精修。
@@ -228,7 +225,7 @@ DEFAULTS = {
     "spk_merge": 0.70,          # 碎簇合并：「没起名 + 只出现 1–2 次」的小簇，余弦超这个就并进更像的那位
                                 # 为什么要低于 spk_th(0.72)：新簇只在「全员都 < 门限」时才诞生，
                                 # 同一个人被拆成两号时两个碎簇彼此常在 0.6–0.7，按 0.82 永远并不掉；0 = 关
-    "spk_model": "",            # 模型路径，空 = 项目根 models/spk/voxceleb.onnx
+    "spk_model": "",            # 模型路径，空 = 项目根 .model/spk/voxceleb.onnx
     # OCR
     "ocr_region": [0, 0, 0, 0],
     "ocr_label_strip": False,  # 是否剔除气泡左上角的说话人名字行
@@ -485,9 +482,8 @@ def clamp_cfg(d: dict) -> dict:
     d["asr_spec_timeout"] = max(1.0, min(20.0, float(d.get("asr_spec_timeout", 6.0))))
     d["refine_timeout"] = max(2.0, min(20.0, float(d.get("refine_timeout", 6.0))))
     d["chatbox_budget"] = max(0.5, min(20.0, float(d.get("chatbox_budget", 5.0))))
-    d["a_cloud_wait"] = max(0.0, min(5.0, float(d.get("a_cloud_wait", 1.0))))
     for k in ("asr_engine", "asr_engine_a", "asr_engine_b"):
-        if d.get(k) not in ("hybrid", "local", "cloud", "sv", "qwen17", "qwen06", "fun"):
+        if d.get(k) not in ("local", "cloud", "sv", "qwen17", "qwen06", "fun"):
             d[k] = DEFAULTS[k]
     d["asr_gguf_dir"] = str(d.get("asr_gguf_dir") or "").strip()[:260]
     if d.get("asr_gguf_backend") not in ("cuda", "vulkan", "cpu"):
@@ -530,10 +526,19 @@ def clamp_cfg(d: dict) -> dict:
     # A 链的目标语是「对方听到的语言」——中文是 B/C 链的输出，不该出现在这里。
     # 真机踩过：UI 上误选成「中文」并落盘，A 链变成中文→中文，模型原样回吐，
     # 于是 chatbox 里全是中文、字幕串英文，看着像翻译坏了。
+    # 源语也必须限在 UI 真正提供的语种里：否则下次读配置会把一个
+    # ASR/MT 不认识的代码直接送进链路，表现成「选了语言但翻译不对」。
+    if d.get("src_lang") not in ("auto", "zh", "ja", "en", "ko"):
+        d["src_lang"] = "auto"
+    if d.get("in_lang") not in ("auto", "zh", "ja", "en", "ko"):
+        d["in_lang"] = "auto"
     if d.get("dst_lang") not in ("ja", "en", "ko", "zh"):
         d["dst_lang"] = "ja"
-    if d.get("sub_lang") not in ("zh", "ja", "en"):
+    if d.get("sub_lang") not in ("zh", "ja", "en", "ko"):
         d["sub_lang"] = "zh"
+    if d.get("ocr_dst") not in ("zh", "ja", "en", "ko"):
+        d["ocr_dst"] = "zh"
+    d["ocr_engine"] = "local"
     return d
 
 

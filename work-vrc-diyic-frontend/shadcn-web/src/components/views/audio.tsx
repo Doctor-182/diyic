@@ -2,14 +2,7 @@
 
 // 这个文件是声音设备页，负责麦克风、输出设备、VRChat 回环和试听自测。
 import * as React from "react";
-import {
-  Cable,
-  Ear,
-  Info,
-  Play,
-  RefreshCw,
-  Volume2,
-} from "lucide-react";
+import { RefreshCw } from "lucide-react";
 import { cn } from "cn";
 import { useBackend } from "@/components/backend-provider";
 import { useLevels } from "@/lib/use-levels";
@@ -19,10 +12,9 @@ import {
   PageHeader,
   Panel,
   StatusPill,
-  ToggleRow,
 } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -30,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { injectTest } from "@/lib/api";
 import type { Device } from "@/lib/types";
 
 function DeviceSelect({
@@ -44,8 +35,21 @@ function DeviceSelect({
   onChange: (value: string) => void;
   placeholder: string;
 }) {
+  // Base UI 的 Select.Value 默认回显原始 value（这里就是设备索引），
+  // 只有把 value 到显示文案的映射交给 Select 才知道该显示设备名。
+  const items = React.useMemo(
+    () =>
+      Object.fromEntries(
+        devices.map((device) => [
+          String(device.i),
+          `${device.name || `设备 ${device.i}`}${device.loop ? " · 回环" : ""}`,
+        ]),
+      ),
+    [devices],
+  );
   return (
     <Select
+      items={items}
       value={value == null ? null : String(value)}
       onValueChange={(next) => {
         if (next != null) onChange(String(next))
@@ -67,10 +71,9 @@ function DeviceSelect({
 }
 
 export function AudioView({ embedded = false }: { embedded?: boolean }) {
-  const { state, devices, updateCfg, updateMic, run, busy, notify } = useBackend();
+  const { state, devices, updateCfg, run, busy, notify } = useBackend();
   const cfg = state?.cfg || {};
   const levels = useLevels();
-  const [testText, setTestText] = React.useState("你好，这是一次声音测试。");
 
   const micDevices = devices.input?.length ? devices.input : devices.loop || [];
   const outputDevices = devices.output?.length ? devices.output : devices.input || [];
@@ -118,159 +121,97 @@ export function AudioView({ embedded = false }: { embedded?: boolean }) {
       )}
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <Panel title="麦克风" description="您的声音从这里进入 A 链" action={
+        <Panel title="输入设备" description="录制设备收您的声音，合成设备把目标语送回 VRChat 的麦克风" action={
           <StatusPill tone={state?.mic?.live ? "success" : cfg.mic_on ? "warning" : "neutral"} pulse={Boolean(state?.mic?.live)}>
             {state?.mic?.live ? "有声音" : cfg.mic_on ? "等待声音" : "已关闭"}
           </StatusPill>
         }>
-          <div className="space-y-4">
-            <LevelMeter
-              label="麦克风电平"
-              db={levels.mic}
-              history={levels.micHistory}
-              threshold={Number(cfg.mic_db ?? -40)}
-              active={Boolean(cfg.mic_on)}
-            />
-            <Field label="输入设备" hint="选您的真实麦克风">
+          <div className="space-y-6">
+            <Field label="录制设备" hint="选您的真实麦克风，才能转化您的声音为多语语音" className="space-y-2.5">
               <DeviceSelect
                 value={cfg.mic_dev}
                 devices={micDevices}
                 onChange={(value) => setDevice("mic_dev", value)}
                 placeholder="选择麦克风"
               />
+              <LevelMeter
+                label="录制输入"
+                db={levels.mic}
+                history={levels.micHistory}
+                threshold={Number(cfg.mic_db ?? -40)}
+                active={Boolean(cfg.mic_on)}
+              />
             </Field>
-            <ToggleRow
-              title="打开麦克风"
-              description="关闭后 A 链不会收音，需要时可手动打开"
-              checked={Boolean(cfg.mic_on)}
-              onCheckedChange={(checked) => void updateMic(checked)}
-              disabled={busy.mic}
-            />
-            {state?.mic?.reason ? (
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                麦克风状态：{state.mic.reason}
-              </p>
-            ) : null}
-            <div className="rounded-lg bg-muted/50 p-3 text-xs leading-5 text-muted-foreground">
-              <Info className="mr-1.5 inline size-3.5" />
-              如果电平一直是 <span className="tabular-nums">-60 dB</span>，先检查 Windows 隐私设置里是否允许应用使用麦克风。
-            </div>
-          </div>
-        </Panel>
-
-        <Panel title="输出与回环" description="A 链的目标语要送进 VRChat，B 链要听到 VRChat 的声音">
-          <div className="space-y-4">
-            <Field label="播放设备" hint="通常是 CABLE Input">
+            <Field label="合成设备" hint="合成的语音将送到 VRChat 中选择的麦克风设备" className="space-y-2.5">
               <DeviceSelect
                 value={cfg.out_dev}
                 devices={outputDevices}
                 onChange={(value) => setDevice("out_dev", value)}
                 placeholder="选择输出设备"
               />
+              <LevelMeter
+                label="合成输出"
+                db={levels.tts}
+                history={levels.ttsHistory}
+                active={Boolean(cfg.out_dev)}
+              />
             </Field>
-            <Field label="VRChat 回环设备" hint="听 VRChat 正在播放的声音">
+            {state?.mic?.reason ? (
+              <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs leading-5 text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                麦克风状态：{state.mic.reason}
+              </p>
+            ) : null}
+          </div>
+        </Panel>
+
+        <Panel title="输出设备" description="B 链从 VRChat 抓声音，您从监听设备听到合成音">
+          <div className="space-y-6">
+            <Field label="回环设备" hint="从 VRChat 进程树抓取声音，用来识别和翻译他人的语音" className="space-y-2.5">
               <DeviceSelect
                 value={cfg.loop_dev}
                 devices={loopDevices}
                 onChange={(value) => setDevice("loop_dev", value)}
                 placeholder="选择回环设备"
               />
-            </Field>
-            <div className="grid items-start gap-4 sm:grid-cols-2">
               <LevelMeter
                 label="VRChat 回环"
                 db={levels.loop}
                 history={levels.loopHistory}
+                threshold={Number(cfg.loop_db ?? -24)}
                 active={Boolean(cfg.in_on)}
-                accent="violet"
               />
-              <div className="rounded-2xl border border-border/60 bg-card/70 p-4 shadow-sm">
-                <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <Volume2 className="size-3.5" />
-                  试听
-                </div>
-                <div className="mt-3">
-                  <ToggleRow
-                    title="自己也能听到"
-                    description="把翻译后的声音也放给耳机"
-                    checked={Boolean(cfg.mon_on)}
-                    onCheckedChange={(checked) => void updateCfg({ mon_on: checked })}
-                  />
-                </div>
-              </div>
-            </div>
-            <Field label="监听设备" hint="仅开启“自己也能听到”时生效">
+            </Field>
+            <Field label="监听设备" hint="合成音和 B 链直通的声音会送到这个设备" className="space-y-2.5">
               <DeviceSelect
                 value={cfg.mon_dev}
                 devices={outputDevices}
                 onChange={(value) => setDevice("mon_dev", value)}
                 placeholder="选择耳机"
               />
+              <LevelMeter
+                label="监听输出"
+                db={levels.tts}
+                history={levels.ttsHistory}
+                active={Boolean(cfg.mon_dev)}
+              />
+              <div className="flex items-start justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
+                <div className="space-y-0.5">
+                  <p className="text-sm font-medium">电脑声音</p>
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    把系统里的其他声音也送进监听设备，方便确认耳机是否正常
+                  </p>
+                </div>
+                <Switch
+                  checked={Boolean(cfg.mon_sys ?? true)}
+                  onCheckedChange={(checked) => void updateCfg({ mon_sys: Boolean(checked) })}
+                  aria-label="监听电脑声音"
+                />
+              </div>
             </Field>
           </div>
         </Panel>
       </div>
 
-      <Panel title="自测工具" description="不用进入 VRChat，也能确认声音链路是否通">
-        <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-          <div className="space-y-3">
-            <Field label="测试文本" hint="会用当前音色合成一句目标语（默认日语）">
-              <Input
-                value={testText}
-                onChange={(event) => setTestText(event.target.value)}
-                placeholder="输入一句测试文本"
-              />
-            </Field>
-            <div className="flex flex-wrap gap-2">
-              <Button
-                onClick={() =>
-                  void run(
-                    "inject",
-                    () => injectTest(testText),
-                    "测试音频已送到输出设备",
-                  )
-                }
-                disabled={busy.inject}
-              >
-                <Play />
-                试听并送到 VRChat
-              </Button>
-              <Button
-                variant="outline"
-                onClick={() => void updateCfg({ echo_guard: !cfg.echo_guard })}
-              >
-                <Ear />
-                {cfg.echo_guard ? "关闭回声保护" : "打开回声保护"}
-              </Button>
-            </div>
-          </div>
-          <div className="rounded-xl border bg-muted/30 p-4 text-xs leading-6 text-muted-foreground">
-            <div className="mb-2 flex items-center gap-2 font-medium text-foreground">
-              <Cable className="size-4" />
-              推荐接线方式
-            </div>
-            <p>1. 安装 VB-CABLE，把 CABLE Input 设为 VRChat 麦克风。</p>
-            <p>2. 本页“播放设备”选 CABLE Input。</p>
-            <p>3. 本页“VRChat 回环”选 VRChat 实际输出到的设备。</p>
-            <p>4. 用上面的测试按钮确认 VRChat 里能听到目标语（默认日语）。</p>
-          </div>
-        </div>
-      </Panel>
-
-      <Panel title="没有声音时先看这里">
-        <div className="grid gap-4 sm:grid-cols-3">
-          {[
-            ["麦克风电平不动", "换一个输入设备，或检查 Windows 麦克风权限。"],
-            ["VRChat 回环不动", "确认 VRChat 正在响；有些声卡要选“立体声混音”。"],
-            ["测试有声但 VRChat 没声", "VRChat 的麦克风设备没有选 CABLE Output。"],
-          ].map(([title, desc]) => (
-            <div key={title} className="rounded-xl border p-3">
-              <p className="text-sm font-medium">{title}</p>
-              <p className="mt-1 text-xs leading-5 text-muted-foreground">{desc}</p>
-            </div>
-          ))}
-        </div>
-      </Panel>
     </div>
   );
 }

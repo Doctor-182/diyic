@@ -42,13 +42,16 @@ export interface AppConfig {
   loop_dev?: string | number;
   mon_dev?: string | number;
   mon_on?: boolean;
+  mon_sys?: boolean;
   voice?: string;
+  quick_voice?: string;
   persona?: string;
   persona_custom?: string;
   speed?: number;
   tts_engine?: string;
   ocr_mode?: string;
   ocr_src?: string;
+  ocr_dst?: string;
   ocr_region?: number[];
   ocr_poll?: number;
   presynth?: boolean;

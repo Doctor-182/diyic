@@ -153,7 +153,7 @@ export function LiveView() {
             <div className="space-y-2">
               <ToggleRow
                 title="A 链"
-                description="中文语音 → 多语语音"
+                description="母语语音 → 多语语音（自己说话）"
                 checked={Boolean(cfg.out_on)}
                 onCheckedChange={(checked) =>
                   void updateChains({
@@ -165,7 +165,7 @@ export function LiveView() {
               />
               <ToggleRow
                 title="B 链"
-                description="多语声音 → 中文字幕"
+                description="多语语音 → 母语字幕（他人说话）"
                 checked={Boolean(cfg.in_on)}
                 onCheckedChange={(checked) =>
                   void updateChains({
@@ -177,7 +177,7 @@ export function LiveView() {
               />
               <ToggleRow
                 title="C 链"
-                description="屏幕文字 → 识别翻译"
+                description="屏幕文字 → 识别翻译（屏幕内容）"
                 checked={Boolean(cfg.ocr_on)}
                 onCheckedChange={(checked) => void updateChains({ ocr_on: checked })}
               />

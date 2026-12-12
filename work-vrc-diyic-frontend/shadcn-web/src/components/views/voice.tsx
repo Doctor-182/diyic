@@ -55,6 +55,13 @@ const FALLBACK_CARDS: PersonaCard[] = [
   { id: "polite", name: "敬语 · 正式", desc: "对外人、正式场合" },
 ];
 
+const TEST_LANGS = [
+  { value: "ja", label: "日语" },
+  { value: "zh", label: "中文" },
+  { value: "en", label: "英语" },
+  { value: "ko", label: "韩语" },
+];
+
 export function VoiceView({ embedded = false }: { embedded?: boolean }) {
   const { state, updateCfg, run, busy, notify } = useBackend();
   const cfg = state?.cfg || {};
@@ -183,6 +190,28 @@ export function VoiceView({ embedded = false }: { embedded?: boolean }) {
               <Play />
               试听
             </Button>
+          </div>
+          <div className="mt-4 border-t pt-4">
+            <Field label="快捷发声音色" hint="只影响“快捷发声”，不改实时说话音色">
+              <Select
+                value={String(cfg.quick_voice || "__follow__")}
+                onValueChange={(value) =>
+                  void updateCfg({ quick_voice: value === "__follow__" ? "" : String(value) })
+                }
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__follow__">跟随全局音色</SelectItem>
+                  {voices.map((voice) => (
+                    <SelectItem key={voice.id} value={voice.id}>
+                      {voice.name || voice.label || voice.id}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
           </div>
         </Panel>
 
@@ -374,7 +403,7 @@ export function VoiceView({ embedded = false }: { embedded?: boolean }) {
               />
             </Field>
             <div className="flex flex-wrap items-center gap-2">
-              <Select value={testLang} onValueChange={(value) => setTestLang(String(value))}>
+              <Select items={TEST_LANGS} value={testLang} onValueChange={(value) => setTestLang(String(value))}>
                 <SelectTrigger className="w-28">
                   <SelectValue />
                 </SelectTrigger>

@@ -186,7 +186,7 @@ print("[9] sv 档：只走本地 SenseVoice，不碰 GGUF")
 
 class _Local:
     note = "ok 载入 100ms"
-    sv_dir = "models/sensevoice"
+    sv_dir = ".model/sensevoice"
     loaded = True
 
     def ready(self):

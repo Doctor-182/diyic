@@ -36,7 +36,7 @@ NEED_MB = 2600          # 精简参数实测 2587 MiB，留一点余量给驱动
 LEAN_CTX = 1024
 LEAN_UB = 128
 EXE_NAME = "llama-tts.exe"
-MODEL_DIR = os.path.join("models", "tts")
+MODEL_DIR = os.path.join(".model", "tts")
 
 _lock = threading.Lock()
 _last = {}
@@ -67,7 +67,7 @@ def exe_path(cfg=None):
 
 
 def _ggufs(cfg=None):
-    """(backbone, mmproj)：配置显式给就用，否则在 models/tts 下按目录挑。"""
+    """(backbone, mmproj)：配置显式给就用，否则在 .model/tts 下按目录挑。"""
     c = cfg if hasattr(cfg, "get") else {}
     m = str(c.get("tts_local_model") or "").strip()
     mm = str(c.get("tts_local_mmproj") or "").strip()
@@ -128,7 +128,7 @@ def status(cfg=None):
     if not exe:
         miss.append("没有 llama-tts.exe：配置 tts_local_exe，或设环境变量 VRDUB_TTS_EXE")
     if not (model and os.path.isfile(model)):
-        miss.append("没有 backbone gguf：放 models/tts/<目录>/ 或配置 tts_local_model")
+        miss.append("没有 backbone gguf：放 .model/tts/<目录>/ 或配置 tts_local_model")
     if not (mmproj and os.path.isfile(mmproj)):
         miss.append("没有 mmproj gguf（vocoder 那一半，缺了只能出噪声）")
     if not (ref and os.path.isfile(ref)):

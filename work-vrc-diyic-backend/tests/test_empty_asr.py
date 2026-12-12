@@ -9,7 +9,7 @@ r"""空段真值表（离线，不碰麦克风、不花钱）：识别没出字�
   1. 云端（engine=cloud）没出字 → 先用本地兜一次，救得回来就救；
   2. 本地也没有 → 段落标 drop 并写清原因（不是静默 done）。
 
-用法：call scripts\_env.bat 后跑  %PY% -m tests.test_empty_asr
+用法：在 work-vrc-diyic-backend 下激活 .venv 后跑  python -m tests.test_empty_asr
 """
 import queue
 import sys

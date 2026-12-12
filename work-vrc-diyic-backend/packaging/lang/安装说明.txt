@@ -21,6 +21,6 @@ VRDub 无言势 · 安装说明
 三、常见问题
 - 双击没反应：先看安装目录\.log\ 里最新的 err.log。
 - 没有声音：控制台里确认「输出设备」是 CABLE Input、采样率 48000。
-- 想换模型/回退：models\ 目录就在程序旁边，同名文件替换即可。
+- 想换模型/回退：.model\ 目录就在程序旁边，同名文件替换即可。
 
 版本与更新：https://github.com/Doctor-182/diyic/releases

@@ -284,10 +284,10 @@ def main(argv=None):
         if a == "--lat" and i + 1 < len(argv) and argv[i + 1].isdigit():
             n = int(argv[i + 1])
     cfg = cfgmod.Cfg()
-    # 评测按交付默认跑：A 链本地优先（低延迟），B 链云端（准）。
-    # 想量别的组合就加 --eng-a=local|hybrid|cloud / --eng-b=...
+    # 评测按低延迟组合跑：A 链本地（低延迟），B 链云端（准）。
+    # 想量别的组合就加 --eng-a=local|cloud / --eng-b=...
     cfg.update({"echo_guard": False, "live": True,
-                "asr_engine": "hybrid", "asr_engine_a": "hybrid", "asr_engine_b": "cloud"})
+                "asr_engine": "cloud", "asr_engine_a": "local", "asr_engine_b": "cloud"})
     for a in argv:
         if a.startswith("--eng-a="):
             cfg.update({"asr_engine_a": a.split("=", 1)[1]})

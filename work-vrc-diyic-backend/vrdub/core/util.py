@@ -417,6 +417,8 @@ def lang_ok(s: str, dst: str) -> bool:
         return cjk >= 0.45 and kana <= 0.10 and latin <= 0.55
     if dst == "en":
         return latin >= 0.45
+    if dst == "ko":
+        return hangul_ratio(s) >= 0.35
     return True
 
 

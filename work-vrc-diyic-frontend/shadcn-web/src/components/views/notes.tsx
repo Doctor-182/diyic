@@ -2,6 +2,7 @@
 
 // 这个文件是“聊天笔记”页面：按天归档 B 链聊天，支持检索、标签、备注、图片和回收站。
 import * as React from "react";
+import { createPortal } from "react-dom";
 import {
   ArchiveRestore,
   CalendarDays,
@@ -63,6 +64,11 @@ type Filters = {
   tag: string;
 };
 
+type PreviewImage = {
+  id: number;
+  name?: string;
+};
+
 const EMPTY_FILTERS: Filters = { q: "", from: "", to: "", tag: "" };
 const WEEKDAYS = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
 
@@ -121,6 +127,65 @@ function assertOk(result: { ok?: boolean; err?: string } | null | undefined, fal
   return result;
 }
 
+function ImageLightbox({ image, onClose }: { image: PreviewImage; onClose: () => void }) {
+  // 用固定层而不是再套一层 Dialog：笔记详情本身已经是弹窗，嵌套弹窗在关闭时会抢焦点和滚动锁。
+  React.useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // 捕获阶段拦住 Esc，避免同时把下面的笔记详情一起关掉。
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [onClose]);
+
+  if (typeof document === "undefined") return null;
+
+  // 必须挂到 body：笔记详情是 Base UI 的 Portal 弹窗，若把预览层留在页面容器里，
+  // 会被详情弹窗所在的层叠上下文压住，出现“弹窗盖住大图”的情况。
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 backdrop-blur-sm"
+      role="dialog"
+      aria-modal="true"
+      aria-label="查看笔记图片"
+      onClick={onClose}
+    >
+      <div
+        className="relative flex max-h-[92vh] max-w-[96vw] flex-col items-center gap-3"
+        onClick={(event) => event.stopPropagation()}
+      >
+        {/* 笔记图片走本地 SQLite 二进制接口，不需要 Next 图片优化器。 */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={noteImageUrl(image.id)}
+          alt={image.name || "笔记图片"}
+          className="max-h-[84vh] max-w-[94vw] rounded-xl bg-black/20 object-contain shadow-2xl"
+          decoding="async"
+        />
+        <div className="flex max-w-[90vw] items-center gap-2 text-xs text-white/80">
+          <span className="truncate">{image.name || "笔记图片"}</span>
+          <span className="shrink-0 text-white/50">点击背景或按 Esc 关闭</span>
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="icon-sm"
+          className="absolute top-3 right-3 rounded-full shadow-lg"
+          onClick={onClose}
+          aria-label="关闭图片"
+          autoFocus
+        >
+          <X className="size-4" />
+        </Button>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 export function NotesView() {
   const { notify } = useBackend();
   const [notes, setNotes] = React.useState<NoteSummary[]>([]);
@@ -137,6 +202,7 @@ export function NotesView() {
   const [detailOpen, setDetailOpen] = React.useState(false);
   const [detail, setDetail] = React.useState<NoteDetail | null>(null);
   const [detailLoading, setDetailLoading] = React.useState(false);
+  const [previewImage, setPreviewImage] = React.useState<PreviewImage | null>(null);
   const [editTitle, setEditTitle] = React.useState("");
   const [editRemark, setEditRemark] = React.useState("");
   const [editTags, setEditTags] = React.useState<string[]>([]);
@@ -235,6 +301,7 @@ export function NotesView() {
   const openNote = async (id: number) => {
     setDetailOpen(true);
     setDetail(null);
+    setPreviewImage(null);
     setDetailLoading(true);
     try {
       const result = await getNote(id);
@@ -421,6 +488,7 @@ export function NotesView() {
     if (!detail) return;
     try {
       assertOk(await deleteNoteImage(imageId), "移除图片失败");
+      if (previewImage?.id === imageId) setPreviewImage(null);
       const refreshed = await getNote(detail.id);
       if (refreshed.note) setDetail(refreshed.note);
       notify("图片已移除", "success");
@@ -677,6 +745,7 @@ export function NotesView() {
               selected={selected.includes(note.id)}
               onToggle={() => toggleSelected(note.id)}
               onOpen={() => void openNote(note.id)}
+              onPreviewImage={setPreviewImage}
               onTag={(tag) => {
                 setDraft((current) => ({ ...current, tag }));
                 setFilters((current) => ({ ...current, tag }));
@@ -703,7 +772,13 @@ export function NotesView() {
         />
       )}
 
-      <Dialog open={detailOpen} onOpenChange={setDetailOpen}>
+      {/* 大图层是独立 fixed 层；详情弹窗保持模态会禁掉外部指针事件，所以预览时暂时解除模态。 */}
+      <Dialog
+        open={detailOpen}
+        onOpenChange={setDetailOpen}
+        modal={!previewImage}
+        disablePointerDismissal={Boolean(previewImage)}
+      >
         <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-4xl">
           <DialogHeader>
             <DialogTitle className="flex flex-wrap items-center gap-2">
@@ -824,17 +899,25 @@ export function NotesView() {
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                       {detail.images.map((image) => (
                         <div key={image.id} className="group relative overflow-hidden rounded-lg border bg-muted">
-                          {/* 图片来自本机 SQLite，用普通 img 即可；不经过 Next 图片优化服务。 */}
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={noteImageUrl(image.id)}
-                            alt={image.name || "笔记图片"}
-                            className="aspect-square w-full object-cover"
-                          />
+                          <button
+                            type="button"
+                            className="block w-full cursor-zoom-in"
+                            onClick={() => setPreviewImage({ id: image.id, name: image.name })}
+                            title="点击放大"
+                            aria-label={`放大查看 ${image.name || "笔记图片"}`}
+                          >
+                            {/* 图片来自本机 SQLite，用普通 img 即可；不经过 Next 图片优化服务。 */}
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={noteImageUrl(image.id)}
+                              alt={image.name || "笔记图片"}
+                              className="block aspect-square w-full object-cover"
+                            />
+                          </button>
                           <button
                             type="button"
                             onClick={() => void removeImage(image.id)}
-                            className="absolute top-1 right-1 rounded-full bg-black/70 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                            className="absolute top-1 right-1 z-10 rounded-full bg-black/70 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
                             aria-label="移除图片"
                           >
                             <X className="size-3" />
@@ -908,6 +991,9 @@ export function NotesView() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {previewImage ? (
+        <ImageLightbox image={previewImage} onClose={() => setPreviewImage(null)} />
+      ) : null}
     </div>
   );
 }
@@ -919,6 +1005,7 @@ function NoteCard({
   selected,
   onToggle,
   onOpen,
+  onPreviewImage,
   onTag,
 }: {
   note: NoteSummary;
@@ -927,6 +1014,7 @@ function NoteCard({
   selected: boolean;
   onToggle: () => void;
   onOpen: () => void;
+  onPreviewImage: (image: PreviewImage) => void;
   onTag: (tag: string) => void;
 }) {
   const parts = dayParts(note.day);
@@ -964,6 +1052,8 @@ function NoteCard({
       )}
       onClick={onOpen}
       onKeyDown={(event) => {
+        // 卡片里的复选框、标签、封面按钮也接收键盘事件；只在卡片自身获得焦点时打开详情。
+        if (event.target !== event.currentTarget) return;
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           onOpen();
@@ -1025,15 +1115,26 @@ function NoteCard({
         <div className="relative aspect-[16/9]">
           {coverId ? (
             <>
-              {/* 图片来自本地 SQLite 的二进制接口，不是静态资源，因此不使用 next/image 的远程加载器。 */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={noteImageUrl(coverId)}
-                alt={`${parts.monthDay} 的笔记图片`}
-                className="h-full w-full object-cover"
-                loading="lazy"
-                decoding="async"
-              />
+              <button
+                type="button"
+                className="block h-full w-full cursor-zoom-in"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onPreviewImage({ id: coverId, name: `${parts.monthDay} 的笔记图片` });
+                }}
+                title="点击放大"
+                aria-label="放大查看笔记封面"
+              >
+                {/* 图片来自本地 SQLite 的二进制接口，不是静态资源，因此不使用 next/image 的远程加载器。 */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={noteImageUrl(coverId)}
+                  alt={`${parts.monthDay} 的笔记图片`}
+                  className="block h-full w-full object-cover"
+                  loading="lazy"
+                  decoding="async"
+                />
+              </button>
               {note.image_count > 1 ? (
                 <span className="absolute right-2 bottom-2 rounded-full bg-black/65 px-2 py-0.5 text-[10px] text-white">
                   +{note.image_count - 1}

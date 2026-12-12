@@ -5,7 +5,7 @@ r"""音色克隆真值表（离线，不联网、不花钱）。
 样本形状不合法、prefix 带中文、端点选错、云端一直 DEPLOYING 却当成成功。
 这张表把请求体逐字段钉死，并用假 Net 走完整轮询。
 
-用法：call scripts\_env.bat 后跑  %PY% -m tests.test_voices
+用法：在 work-vrc-diyic-backend 下激活 .venv 后跑  python -m tests.test_voices
 """
 import os
 import sys

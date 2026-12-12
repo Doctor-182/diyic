@@ -133,7 +133,7 @@ class OcrChain:
         self._seen_order: List[str] = []
         self._empty_frames = 0
         self._had_lines = False
-        self._zh_cache: Dict[str, str] = {}
+        self._trans_cache: Dict[Tuple[str, str], str] = {}
 
         # cfg 里同时存在 ocr_fps / ocr_poll（Lead 的前端字段）→ ocr_interval 优先，
         # 其次是 ocr_poll（秒），都没有再用 0.6
@@ -685,14 +685,23 @@ class OcrChain:
             return {t: self._translate(t) for t in uniq}
 
     def _translate(self, text: str) -> str:
-        """日/中 → 中文。失败回落原文（字幕宁可给日语也不空）。"""
+        """按 `ocr_dst` 翻译屏幕文字，失败回落原文（宁可显示原文也不空）。"""
         text = (text or "").strip()
         if not text:
             return ""
         # 纯拉丁的名字/ID 不翻（chatbox 里 "Aoi" 翻成「葵」「青」纯属噪声）
         if re.fullmatch(r"[A-Za-z0-9_.\- ]{1,24}", text):
             return text
-        hit = self._zh_cache.get(text)
+        dst = "zh"
+        try:
+            _d = str(self.cfg.get("ocr_dst", "zh") or "zh").lower()
+            if _d in ("zh", "ja", "en", "ko"):
+                dst = _d
+        except Exception:                       # noqa: BLE001
+            dst = "zh"
+        # 缓存必须把目标语算进 key：切到日语后再翻同一句，不能复用中文结果。
+        cache_key = (dst, text)
+        hit = self._trans_cache.get(cache_key)
         if hit is not None:
             return hit
         mt = self._translator()
@@ -706,19 +715,19 @@ class OcrChain:
         except Exception:                       # noqa: BLE001
             src = "auto"
         try:
-            r = mt.translate(text, src=src, dst="zh")
-            zh = norm_text((r or {}).get("text", "")) if isinstance(r, dict) else norm_text(str(r or ""))
-            if not zh:
+            r = mt.translate(text, src=src, dst=dst)
+            translated = norm_text((r or {}).get("text", "")) if isinstance(r, dict) else norm_text(str(r or ""))
+            if not translated:
                 raise ValueError("empty mt result")
         except Exception as exc:
             self._stats["mt_err"] += 1
             if self._stats["mt_err"] <= 2:
                 self._log("[ocr] MT 失败（回落原文）%s: %s" % (type(exc).__name__, exc))
             return text
-        if len(self._zh_cache) > 512:
-            self._zh_cache.clear()
-        self._zh_cache[text] = zh
-        return zh
+        if len(self._trans_cache) > 512:
+            self._trans_cache.clear()
+        self._trans_cache[cache_key] = translated
+        return translated
 
     # ------------------------------------------------------------ 对外读
     def read(self, frame: Optional[np.ndarray] = None, force: bool = False) -> List[dict]:

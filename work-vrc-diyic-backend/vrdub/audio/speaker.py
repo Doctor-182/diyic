@@ -41,7 +41,7 @@ import numpy as np
 from vrdub.core import paths as _paths
 from vrdub.core import util
 
-MODEL_REL = os.path.join("models", "spk", "voxceleb.onnx")
+MODEL_REL = os.path.join(".model", "spk", "voxceleb.onnx")
 STORE_NAME = "speakers.json"
 SR = 16000
 NAME_MAX = 16
@@ -56,7 +56,7 @@ def _log_default(msg, level="info", tag="spk"):
 
 
 def model_path(cfg=None):
-    """模型在哪：cfg.spk_model（绝对或相对项目根）> 项目根 models/spk/voxceleb.onnx。"""
+    """模型在哪：cfg.spk_model（绝对或相对项目根）> 项目根 .model/spk/voxceleb.onnx。"""
     p = str((cfg or {}).get("spk_model") or "").strip() if hasattr(cfg, "get") else ""
     if p:
         return p if os.path.isabs(p) else os.path.join(_paths.ROOT, p)

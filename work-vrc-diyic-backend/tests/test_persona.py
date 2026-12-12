@@ -5,7 +5,7 @@ r"""人设卡真值表（离线）。
   1. 自定义人设只改口吻 —— 提示词里必须带「不许改内容」的约束，且完整性条款永远在最后；
   2. 人设是「我」的，B/C 链不许套用（否则等于替对方改人格）。
 
-用法：call scripts\_env.bat 后跑  %PY% -m tests.test_persona
+用法：在 work-vrc-diyic-backend 下激活 .venv 后跑  python -m tests.test_persona
 """
 import sys
 

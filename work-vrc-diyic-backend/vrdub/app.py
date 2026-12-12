@@ -166,6 +166,7 @@ class App:
         # ---- 音频句柄 ---------------------------------------------------
         self.player = None
         self.through = None           # “虚拟线 → 耳机”的直通，只有 device 模式才用
+        self.sysmon = None            # “系统默认输出 → 耳机”的监听，用来确认耳机本身正常
         self.mic_cap = None           # A 链麦克风采集
         self.loop_cap = None          # B 链设备回环采集（loop_src=device 时）
         self.proc_loop = None        # B 链输入：VRChat 进程回环（只出这个进程树的声音）
@@ -340,7 +341,7 @@ class App:
         self.stop_player()
         try:
             out_i = self._bind("out", "out_dev", "out")
-            mon_i = self._bind("out", "mon_dev", "mon") if self.cfg.get("mon_on", True) else 0
+            mon_i = self._bind("out", "mon_dev", "mon")
             self.player = audio.Player(out_i, mon_idx=mon_i, log=util.log)
             # A 链有两条“声音”：麦克风输入，以及 TTS 送回虚拟线的合成语音。
             # 合成语音电平由播放回调直接采样，前端波形图把它画成 A 链的第二条线。
@@ -354,6 +355,7 @@ class App:
             self.player.start()
             self.chain_a.player = self.player
             self.start_through()
+            self.start_sysmon()
         except Exception as e:                          # noqa: BLE001
             self.player = None
             self.bus.level("TTS", -90.0)
@@ -414,8 +416,67 @@ class App:
                 pass
             self.through = None
 
+    def start_sysmon(self):
+        """把 Windows 默认输出里的其他声音也送进监听设备。
+
+        为什么需要：监听设备平时只有 VRChat 和 TTS，用户想确认耳机本身有没有坏，
+        却没有别的参考声音。这里单独抓默认播放设备的回环，混进监听耳机；
+        如果耳机本身就是默认输出、或默认输出是虚拟线，就直接跳过，避免重复和回授。
+        """
+        self.stop_sysmon()
+        if not bool(self.cfg.get("mon_sys", True)):
+            return
+        try:
+            mon = self._dev("out", "mon_dev", "mon")
+            out = self._dev("out", "out_dev", "out")
+        except Exception:                               # noqa: BLE001
+            return
+        if not mon or int(mon) == int(out):
+            return
+        default = audio.default_out()
+        if default is None:
+            util.log("找不到系统默认输出，电脑声音监听不开", "warn", "audio")
+            return
+        default_name = audio.name_of("out", int(default)).replace(" [Loopback]", "").strip()
+        mon_name = audio.name_of("out", int(mon)).replace(" [Loopback]", "").strip()
+        if int(default) == int(mon) or (default_name and default_name == mon_name):
+            util.log("监听设备就是系统默认输出，电脑声音本来就在耳机里", "info", "audio")
+            return
+        out_name = audio.name_of("out", int(out)).replace(" [Loopback]", "").strip()
+        if int(default) == int(out) or (default_name and default_name == out_name):
+            util.log("合成输出就是系统默认输出，跳过电脑声音监听（否则 TTS 会听两遍）",
+                     "info", "audio")
+            return
+        if audio.is_virtual(default):
+            util.log("系统默认输出是虚拟线，跳过电脑声音监听（避免和 VRChat/TTS 重复）",
+                     "info", "audio")
+            return
+        loop = audio.default_loopback()
+        if loop is None:
+            util.log("默认输出找不到回环设备，电脑声音监听不开", "warn", "audio")
+            return
+        try:
+            tap = audio.Through(loop, mon, gain=float(self.cfg.get("mon_sys_gain", 0.8)),
+                                log=util.log, label="电脑声音")
+            tap.start()
+            self.sysmon = tap
+        except Exception as e:                          # noqa: BLE001
+            self.sysmon = None
+            util.log(f"电脑声音监听开不了：{e!r}", "warn", "audio")
+
+    def stop_sysmon(self):
+        """停止“电脑声音 → 监听设备”；重复调用安全。"""
+        tap = getattr(self, "sysmon", None)
+        if tap is not None:
+            try:
+                tap.stop()
+            except Exception:                           # noqa: BLE001
+                pass
+            self.sysmon = None
+
     def stop_player(self):
         """先停直通，再停播放器；重复调用不会报错。"""
+        self.stop_sysmon()
         self.stop_through()
         if self.player is not None:
             try:
@@ -796,7 +857,7 @@ class App:
 
         之所以要自己退出，是因为 `MemoryError` 发生时 Python 往往已经无法再分配
         对象，连写日志都可能失败；提前在硬线处退出，至少还能留下日志，之后由
-        用户重新执行 `python -m vrdub.app`，或由 `scripts/run.ps1` 的保活循环拉起。
+        用户重新执行 `python -m vrdub.app`；项目不再提供外部保活脚本。
         """
         soft = float(self.cfg.get("mem_soft_mb", 900.0))
         hard = float(self.cfg.get("mem_hard_mb", 1500.0))
@@ -1393,6 +1454,7 @@ class App:
         """
         keys = set(changed)
         if keys & {"out_dev", "mic_dev", "loop_dev", "mon_dev", "mon_on",
+                    "mon_sys", "mon_sys_gain",
                     "pass_on", "pass_gain", "loop_src", "loop_proc"}:
             self.reopen_audio()
         if "in_on" in keys:
@@ -1506,7 +1568,8 @@ class App:
         body = body or {}
         text = (body.get("text") or "这是回环自测，一二三四五。").strip()
         lang = body.get("lang") or "zh"
-        voice = body.get("voice") or self.cfg.get("voice")
+        voice = (body.get("voice") or self.cfg.get("quick_voice")
+                 or self.cfg.get("voice"))
         t0 = time.time()
         # 走真链路（除 ASR 外）：翻译 → 上字幕 → 合成 → 播进 out_dev → 发 chatbox
         dst_lang = str(self.cfg.get("dst_lang", "ja")) if lang == "zh" else "zh"
@@ -1839,6 +1902,8 @@ class App:
         patch = {"voices_custom": lst}
         if str(self.cfg.get("voice") or "") == vid:
             patch["voice"] = cfgmod.VOICE_T3
+        if str(self.cfg.get("quick_voice") or "") == vid:
+            patch["quick_voice"] = ""
         self.api_cfg(patch)
         try:
             self.cloner.remove(vid)
@@ -1929,8 +1994,10 @@ class App:
 
     # ================================================================ OCR
     def apply_ocr(self, force: bool = False):
-        """按 `ocr_on`/`in_on` 开停 C 链；`force` 用于模式切换时重建实例。"""
-        on = bool(self.cfg.get("ocr_on")) and bool(self.cfg.get("in_on", True))
+        """按 `ocr_on` 开停 C 链；C 链自己的屏幕抓取不依赖 B 链。"""
+        # 以前这里额外要求 in_on，B 链一关，C 链开关就永远起不来；
+        # 设置页把 C 链做成独立开关后，这个隐式依赖会让用户以为开关坏了。
+        on = bool(self.cfg.get("ocr_on"))
         if force and self.ocr is not None:
             try:
                 self.ocr.stop()
@@ -1961,9 +2028,9 @@ class App:
     def _ensure_ocr(self):
         """单帧识别 / 截图用：C 链总开关关着也要能建一个「只干这一下」的链。
 
-        以前这里直接调 apply_ocr()，而 apply_ocr 的开链条件是
-        ocr_on and in_on——C 链关着的时候 F6 只会回 ocr_not_ready，
-        用户看到的就是「按了没反应」。单帧本来就该随手可用。
+        以前这里直接调 apply_ocr()，而旧 apply_ocr 还要求 in_on，
+        C 链关着或 B 链关着时 F6 只会回 ocr_not_ready。
+        单帧本来就该随手可用，所以这里始终独立建临时链。
         """
         if self.ocr is not None:
             return self.ocr

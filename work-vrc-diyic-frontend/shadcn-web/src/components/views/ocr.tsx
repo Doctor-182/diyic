@@ -30,13 +30,11 @@ import {
 } from "@/components/ui/select";
 import { getOcrCrop, ocrRegion } from "@/lib/api";
 
-const LANGS = [
-  { value: "auto", label: "自动判断" },
+const TRANS_LANGS = [
+  { value: "zh", label: "中文" },
   { value: "ja", label: "日语" },
   { value: "en", label: "英语" },
-  { value: "zh", label: "中文" },
   { value: "ko", label: "韩语" },
-  { value: "ru", label: "俄语" },
 ];
 
 export function OcrView() {
@@ -174,16 +172,17 @@ export function OcrView() {
                   </SelectContent>
                 </Select>
               </Field>
-              <Field label="屏幕语言" hint="自动会逐行判断">
+              <Field label="译文语言" hint="识别自动逐行判断">
                 <Select
-                  value={String(cfg.ocr_src || "auto")}
-                  onValueChange={(value) => void updateCfg({ ocr_src: value })}
+                  items={TRANS_LANGS}
+                  value={String(cfg.ocr_dst || "zh")}
+                  onValueChange={(value) => void updateCfg({ ocr_dst: value })}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {LANGS.map((lang) => (
+                    {TRANS_LANGS.map((lang) => (
                       <SelectItem key={lang.value} value={lang.value}>
                         {lang.label}
                       </SelectItem>
