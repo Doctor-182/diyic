@@ -40,7 +40,7 @@ export function QuickSendPanel() {
       description="不用开麦，直接输入文本，支持合成目标语语音的同时发送到 VRChat 聊天框"
     >
       <div className="space-y-3">
-        <Field label="文本" hint="最多 400 字">
+        <Field label="在下面输入文本" hint="最多 400 字">
           <div className="flex gap-2">
             <Input
               value={text}
