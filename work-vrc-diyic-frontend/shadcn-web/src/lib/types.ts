@@ -42,7 +42,6 @@ export interface AppConfig {
   loop_dev?: string | number;
   mon_dev?: string | number;
   mon_on?: boolean;
-  mon_sys?: boolean;
   voice?: string;
   quick_voice?: string;
   persona?: string;

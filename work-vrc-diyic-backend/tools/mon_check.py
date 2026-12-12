@@ -15,9 +15,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from vrdub.audio import audio
-from vrdub.core import cfg as cfgmod
-from vrdub.core import util
+from audio import audio
+from core import cfg as cfgmod
+from core import util
 
 
 def main():
@@ -26,8 +26,8 @@ def main():
     text = sys.argv[3] if len(sys.argv) > 3 else "监听自检，一二三四五六七八。"
 
     c = cfgmod.Cfg()
-    from vrdub.tts import tts as ttsmod
-    from vrdub.core import net as netmod
+    from tts import tts as ttsmod
+    from core import net as netmod
     syn = ttsmod.Synth(c, netmod.Net("ali", c.host, c.key, slots=4))
     pcm, first, total = syn.synth(text, c.get("voice"), "zh")
     audio_s = len(pcm) / 2.0 / 24000.0

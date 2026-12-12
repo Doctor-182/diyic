@@ -1,5 +1,4 @@
 import json, sys, time, urllib.request
-sys.path.insert(0, "D:/vrc无言势")
 BASE = "http://127.0.0.1:8899"
 def post(p, b=None):
     req = urllib.request.Request(BASE + p, data=json.dumps(b or {}).encode(),

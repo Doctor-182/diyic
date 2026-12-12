@@ -1,6 +1,6 @@
-import sys, time, traceback
-sys.path.insert(0,"D:/vrc无言势")
-from vrdub.audio import audio
+import os, sys, time, traceback
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from audio import audio
 def t(label, fn):
     try:
         fn(); print("  ok", label)

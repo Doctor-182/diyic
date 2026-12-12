@@ -15,12 +15,12 @@ import threading
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np                                     # noqa: E402
-from vrdub.core import cfg as cfgmod
-from vrdub.audio import audio
-from vrdub.core import util
-from vrdub.tts import tts
-from vrdub.audio import vad # noqa: E402
-from vrdub.core import net as netmod # noqa: E402
+from core import cfg as cfgmod
+from audio import audio
+from core import util
+from tts import tts
+from audio import vad # noqa: E402
+from core import net as netmod # noqa: E402
 
 S1 = "我们先把服务器开起来，然后一起去打那个新副本吧。"
 S2 = "今天的天气还不错，不过我觉得晚上可能会下雨。"

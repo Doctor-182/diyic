@@ -14,7 +14,6 @@ import {
   StatusPill,
 } from "@/components/ui-bits";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -135,7 +134,7 @@ export function AudioView({ embedded = false }: { embedded?: boolean }) {
                 placeholder="选择麦克风"
               />
               <LevelMeter
-                label="录制输入"
+                label="录制设备"
                 db={levels.mic}
                 history={levels.micHistory}
                 threshold={Number(cfg.mic_db ?? -40)}
@@ -150,7 +149,7 @@ export function AudioView({ embedded = false }: { embedded?: boolean }) {
                 placeholder="选择输出设备"
               />
               <LevelMeter
-                label="合成输出"
+                label="合成设备"
                 db={levels.tts}
                 history={levels.ttsHistory}
                 active={Boolean(cfg.out_dev)}
@@ -174,14 +173,14 @@ export function AudioView({ embedded = false }: { embedded?: boolean }) {
                 placeholder="选择回环设备"
               />
               <LevelMeter
-                label="VRChat 回环"
+                label="回环设备"
                 db={levels.loop}
                 history={levels.loopHistory}
                 threshold={Number(cfg.loop_db ?? -24)}
                 active={Boolean(cfg.in_on)}
               />
             </Field>
-            <Field label="监听设备" hint="合成音和 B 链直通的声音会送到这个设备" className="space-y-2.5">
+            <Field label="监听设备" hint="合成语音的声音会送到这个设备进行检查" className="space-y-2.5">
               <DeviceSelect
                 value={cfg.mon_dev}
                 devices={outputDevices}
@@ -189,24 +188,11 @@ export function AudioView({ embedded = false }: { embedded?: boolean }) {
                 placeholder="选择耳机"
               />
               <LevelMeter
-                label="监听输出"
+                label="监听设备"
                 db={levels.tts}
                 history={levels.ttsHistory}
                 active={Boolean(cfg.mon_dev)}
               />
-              <div className="flex items-start justify-between gap-3 rounded-lg border bg-muted/20 px-3 py-2.5">
-                <div className="space-y-0.5">
-                  <p className="text-sm font-medium">电脑声音</p>
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    把系统里的其他声音也送进监听设备，方便确认耳机是否正常
-                  </p>
-                </div>
-                <Switch
-                  checked={Boolean(cfg.mon_sys ?? true)}
-                  onCheckedChange={(checked) => void updateCfg({ mon_sys: Boolean(checked) })}
-                  aria-label="监听电脑声音"
-                />
-              </div>
             </Field>
           </div>
         </Panel>

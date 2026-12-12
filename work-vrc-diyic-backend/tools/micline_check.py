@@ -6,7 +6,7 @@
 import json, os, sys, threading, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import numpy as np
-from vrdub.audio import audio
+from audio import audio
 
 CAP = int(sys.argv[1]) if len(sys.argv) > 1 else 24
 SEC = float(sys.argv[2]) if len(sys.argv) > 2 else 9.0
